@@ -1,5 +1,7 @@
 // The tab "Build": uploads the files and follows the job.
 
+import { isLoggedIn, SESSION_ENDED } from './session.js';
+
 const $ = id => document.getElementById(id);
 
 const POLL_INTERVAL = 700;
@@ -59,6 +61,7 @@ function showArtifacts(id, artifacts) {
   $('artifacts').replaceChildren(...artifacts.map(artifact => {
     const link = document.createElement('a');
     link.href = `/api/jobs/${id}/files/${artifact.file}`;
+    link.download = ''; // stays on the page, even if the server answers with an error
     link.className = ['setup.msi', 'installer.zip', BUNDLE_FILE].includes(artifact.file) ? 'installer' : '';
     link.textContent = `Download ${artifact.downloadName} (${Math.ceil(artifact.size / 1024).toLocaleString('en')} KB)`;
     const item = document.createElement('li');
@@ -86,7 +89,8 @@ function upload(url, form, onProgress, signal) {
       }
     });
     request.addEventListener('load', () => request.status === 200 ? resolve(request.response.id)
-      : reject(new Error(request.status === 413 ? 'The files are too large for the server'
+      : reject(new Error(!isLoggedIn(request) ? SESSION_ENDED
+        : request.status === 413 ? 'The files are too large for the server'
         : request.status === 507 ? 'The server does not have enough disk space'
         : request.status === 500 ? 'The server could not store the files, its disk may be full'
           : `The server answered with status ${request.status}`)));
@@ -140,6 +144,11 @@ export async function showJob(id, save = false) {
       const response = await fetch(`/api/jobs/${id}?from=${next}`);
       if (current !== id) {
         return;
+      }
+      if (!isLoggedIn(response)) {
+        showStatus('RUNNING', 'The progress is shown again after the login');
+        await pause();
+        continue;
       }
       if (response.status === 404) {
         showStatus('FAILED', 'This build does not exist any more');

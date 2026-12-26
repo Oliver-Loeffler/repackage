@@ -10,6 +10,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 
@@ -19,6 +20,7 @@ import io.quarkus.test.junit.TestProfile;
 
 /** The reserve is larger than any disk, so there is never enough space. */
 @QuarkusTest
+@ExtendWith(TestLogin.class)
 @TestProfile(LowDiskSpaceTest.HugeReserve.class)
 class LowDiskSpaceTest {
 

@@ -1,5 +1,6 @@
 import { readZip } from './zip.js';
 import { showJob, startJob } from './build.js';
+import { isLoggedIn, SESSION_ENDED } from './session.js';
 
 const $ = id => document.getElementById(id);
 
@@ -441,6 +442,9 @@ async function post(url, config) {
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify(config),
   });
+  if (!isLoggedIn(response)) {
+    throw new Error(SESSION_ENDED);
+  }
   if (!response.ok) {
     throw new Error(`The server answered with status ${response.status}`);
   }

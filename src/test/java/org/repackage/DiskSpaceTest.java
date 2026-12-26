@@ -16,6 +16,7 @@ import java.util.Map;
 import jakarta.inject.Inject;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.repackage.build.PackagingConfig;
 import org.repackage.config.InstallerConfig;
 import org.repackage.config.InstallerConfig.*;
@@ -31,6 +32,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Starts the application in a directory with leftovers, on a disk that has enough space. See also LowDiskSpaceTest. */
 @QuarkusTest
+@ExtendWith(TestLogin.class)
 @TestProfile(DiskSpaceTest.Leftovers.class)
 class DiskSpaceTest {
 

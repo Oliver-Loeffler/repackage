@@ -34,9 +34,39 @@ mvn package                                   # build and test
 java -jar target/quarkus-app/quarkus-run.jar  # run the result
 ```
 
-The application has no login. For that reason it only listens on localhost unless `QUARKUS_HTTP_HOST` is set. The other
-settings are described in `src/main/resources/application.properties`; each one can be set as an environment variable,
+Everything needs a [login](#users). The application only listens on localhost unless `QUARKUS_HTTP_HOST` is set, because it
+sends passwords without encryption. The other settings are described in `src/main/resources/application.properties`; each one can be set as an environment variable,
 for example `REPACKAGE_WORK_DIR`.
+
+## Users
+
+Users, passwords and groups are in `src/main/resources/application.properties`:
+
+```properties
+quarkus.security.users.embedded.users.eva=0d5c…
+quarkus.security.users.embedded.roles.eva=packagers,admins
+```
+
+The file contains a hash instead of the password. This asks for a password and prints the line for the user `eva`:
+
+```shell
+u=eva; read -rsp 'Password: ' p; echo "quarkus.security.users.embedded.users.$u=$(printf '%s' "$u:Repackage:$p" | sha512sum | cut -d' ' -f1)"
+```
+
+The file becomes a part of the application, so run `mvn package` afterwards. To change users without that, put these lines
+into a file `config/application.properties` in the directory where Repackage is started, and restart it. These users are
+added to the others, and replace those with the same name. Use long passwords: the hash is fast to calculate, and the
+number of attempts to log in is not limited.
+
+Every user may do everything, the groups have no effect. These settings only accept the members of one:
+
+```properties
+quarkus.http.auth.policy.members.roles-allowed=packagers
+quarkus.http.auth.permission.application.policy=members
+```
+
+A session ends after eight hours without a request (`quarkus.http.auth.form.timeout`), when the browser is closed, and when
+Repackage is restarted. If other computers need access, run it behind a proxy with HTTPS.
 
 ## How it works
 

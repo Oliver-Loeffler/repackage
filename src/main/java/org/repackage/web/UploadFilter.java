@@ -9,6 +9,7 @@ import jakarta.enterprise.event.Observes;
 import org.repackage.build.WorkDirectory;
 
 import io.quarkus.vertx.http.runtime.filters.Filters;
+import io.quarkus.vertx.http.runtime.security.SecurityHandlerPriorities;
 import io.vertx.core.http.HttpHeaders;
 import io.vertx.core.http.HttpMethod;
 import io.vertx.ext.web.RoutingContext;
@@ -26,10 +27,10 @@ class UploadFilter {
         this.workDirectory = workDirectory;
     }
 
-    /** Quarkus asks for the filters before it opens the port. */
+    /** Quarkus asks for the filters before it opens the port. This one is only for requests of users who are logged in. */
     void register(@Observes Filters filters) {
         workDirectory.prepare();
-        filters.register(this::check, 100);
+        filters.register(this::check, SecurityHandlerPriorities.AUTHORIZATION - 10);
     }
 
     private void check(RoutingContext context) {

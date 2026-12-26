@@ -242,6 +242,17 @@ main { flex: 1; min-height: 0; }
 .banner-preview { width: 493px; height: 58px; }
 .background-preview { width: 493px; height: 312px; }
 
+/* Login */
+
+.login { min-height: 100vh; align-items: center; justify-content: center; padding: 20px; }
+.login form { display: grid; width: 100%; max-width: 280px; gap: 6px; }
+.login img { justify-self: center; }
+.login h1 { margin: 8px 0 14px; font-size: 18px; text-align: center; }
+.login input { margin-bottom: 8px; }
+.login input, .login button { height: 32px !important; }
+.login button { margin-top: 6px; }
+.login-error { margin: 0 0 8px; padding: 7px 10px; border-radius: 3px; background: var(--error-background); text-align: center; }
+
 /* Build */
 
 .build-body { display: flex; flex-direction: column; gap: 10px; }

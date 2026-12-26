@@ -32,6 +32,7 @@ import jakarta.inject.Inject;
 import javax.imageio.ImageIO;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -48,6 +49,7 @@ import tools.jackson.databind.json.JsonMapper;
 
 /** Runs the whole application with the real wixl. The tests that need it are skipped if it is not installed. */
 @QuarkusTest
+@ExtendWith(TestLogin.class)
 @TestProfile(PackagingTest.SystemTools.class)
 class PackagingTest {
 

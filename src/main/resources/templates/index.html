@@ -26,12 +26,16 @@
       <input type="checkbox" role="switch" id="dark-mode" aria-label="Dark mode" autocomplete="off">
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7z"/></svg>
     </label>
+    <form method="post" action="/logout"><button title="Logged in as {user}">Log out</button></form>
   </header>
 
   {#if missingTools}
   <p class="banner warning">Not installed: {#for tool in missingTools}<code>{tool}</code>{#if tool_hasNext}, {/if}{/for}.
     Install the package <code>msitools</code> (on Debian and Ubuntu also <code>wixl</code>) to build installers.</p>
   {/if}
+
+  <p id="session-ended" class="banner warning" role="alert" hidden>Your session has ended.
+    <a href="/login" target="_blank">Log in again in a new tab</a>, then continue here. All settings and files on this page are kept.</p>
 
   <nav class="tabs" role="tablist" aria-label="Views">
     <button type="button" role="tab" id="tab-setup" aria-controls="view-setup" aria-selected="true">Setup</button>
