@@ -38,5 +38,20 @@
     <label for="subdirectory">Subfolder</label>
     <input id="subdirectory" data-field="subdirectory" placeholder="Name of the application">
     <p class="hint">Installs to <code id="location-preview"></code></p>
+
+    <label for="duplicates">Identical files</label>
+    <select id="duplicates" data-field="packaging.duplicates">
+      <option value="AUTO" selected>Store once in large packages</option>
+      <option value="ONCE">Always store once</option>
+      <option value="EACH">Store each of them</option>
+    </select>
+
+    <label for="cabinets">Cabinets</label>
+    <select id="cabinets" data-field="packaging.cabinets">
+      <option value="AUTO" selected>In the MSI, unless it gets too large</option>
+      <option value="EMBEDDED">Always in the MSI</option>
+      <option value="SEPARATE">Separate files next to the MSI</option>
+    </select>
+    <p class="hint">Packages with more than 10,000 files or 1 GB are large. Their files are split over several cabinets. If these are separate, the result is a ZIP file, and the MSI only works together with them.</p>
   </div>
 </section>

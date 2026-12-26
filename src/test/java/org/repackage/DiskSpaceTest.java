@@ -20,6 +20,7 @@ import org.repackage.build.PackagingConfig;
 import org.repackage.config.InstallerConfig;
 import org.repackage.config.InstallerConfig.*;
 import org.repackage.config.Payload;
+import org.repackage.wix.FileLayout;
 import org.repackage.wix.WixGenerator;
 
 import io.quarkus.test.junit.QuarkusMock;
@@ -66,7 +67,7 @@ class DiskSpaceTest {
     void severeErrorDoesNotLeaveFiles() throws Exception {
         QuarkusMock.installMockForType(new WixGenerator(null, null) {
             @Override
-            public String generate(InstallerConfig config, Payload payload) {
+            public String generate(InstallerConfig config, Payload payload, FileLayout layout) {
                 throw new OutOfMemoryError("simulated");
             }
         }, WixGenerator.class);

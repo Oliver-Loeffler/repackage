@@ -9,7 +9,23 @@
   <Product Id="*" Name="{wix.productName}" Manufacturer="{wix.manufacturer}" Version="{wix.config.version}" UpgradeCode="{wix.config.upgradeCode}" Language="1033" Codepage="{wix.codepage}">
     <Package InstallerVersion="500" Compressed="yes" InstallScope="{wix.scope}" Description="{wix.productName}" SummaryCodepage="{wix.codepage}"/>
     <MajorUpgrade AllowSameVersionUpgrades="yes" DowngradeErrorMessage="A newer version of [ProductName] is already installed."/>
+    {#if wix.specialMedia}
+
+    <!-- Needs a wixl that supports several cabinets, see build-msitools.sh and MSITOOLS.md in the sources of Repackage. -->
+    {#for media in wix.media}
+    <Media Id="{media.id}" Cabinet="{media.cabinet}" EmbedCab="{media.embedded}"/>
+    {/for}
+    {#else}
     <MediaTemplate EmbedCab="yes"/>
+    {/if}
+    {#if wix.copies}
+
+    <!-- Files with the same content are stored once. Windows creates the others with the elements CopyFile. -->
+    <InstallExecuteSequence>
+      <RemoveDuplicateFiles Sequence="3400"/>
+      <DuplicateFiles Sequence="4210"/>
+    </InstallExecuteSequence>
+    {/if}
 
     <!-- Always overwrite files: an upgrade must not keep an old file because of its version number. -->
     <Property Id="REINSTALLMODE" Value="amus"/>
@@ -50,9 +66,12 @@
           {#if component.createFolder}
           <CreateFolder/>
           {/if}
-          {#if component.file}
-          <File Id="{component.file.id}" Name="{component.file.name}" Source="{component.file.source}" KeyPath="yes"/>
-          {/if}
+          {#for file in component.files}
+          <File Id="{file.id}" Name="{file.name}" Source="{file.source}"{#if file.disk > 1} DiskId="{file.disk}"{/if}{#if file_index == 0 && !component.registryRoot} KeyPath="yes"{/if}/>
+          {/for}
+          {#for copy in component.copies}
+          <CopyFile Id="{copy.id}" FileId="{copy.fileId}" DestinationDirectory="{copy.directoryId}" DestinationName="{copy.name}"/>
+          {/for}
           {#if component.registryRoot}
           <RegistryValue Root="{component.registryRoot}" Key="{wix.registryKey}" Name="{component.id}" {#if component.registryText}Type="string" Value="{component.registryText}"{#else}Type="integer" Value="1"{/if} KeyPath="yes"/>
           {/if}
@@ -72,9 +91,20 @@
     {/for}
 
     <Feature Id="Main" Title="{wix.productName}" Level="1">
-      {#for id in wix.componentIds}
+      {#if wix.features.size == 1}
+      {#for id in wix.features.get(0)}
       <ComponentRef Id="{id}"/>
       {/for}
+      {#else}
+      <!-- Windows allows 1600 components for each feature. -->
+      {#for ids in wix.features}
+      <Feature Id="Main{ids_count}" Title="{wix.productName}" Level="1" Display="hidden" InstallDefault="followParent" Absent="disallow">
+        {#for id in ids}
+        <ComponentRef Id="{id}"/>
+        {/for}
+      </Feature>
+      {/for}
+      {/if}
     </Feature>
     {#if wix.license}
 
@@ -150,6 +180,8 @@
   </Fragment>
   {/if}
 </Wix>
+{#for part in wix.configJson}
 <!--repackage-config
-{wix.configJson.raw}
+{part.raw}
 -->
+{/for}

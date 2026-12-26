@@ -51,6 +51,47 @@ can_build() {
   pkg-config --exists libgsf-1 libgcab-1.0 libxml-2.0 gio-2.0
 }
 
+# wixl can write several cabinets, but refuses files for any other than the first one. MSITOOLS.md describes the change.
+apply_patch() {
+  cat >several-cabinets.patch <<'EOF'
+diff --git a/tools/wixl/builder.vala b/tools/wixl/builder.vala
+index d2a9155..2b26139 100644
+--- a/tools/wixl/builder.vala
++++ b/tools/wixl/builder.vala
+@@ -372,6 +372,15 @@ namespace Wixl {
+         private void build_cabinet () throws GLib.Error {
+             var sequence = 0;
+ 
++            var disks = new GenericSet<string> (str_hash, str_equal);
++            foreach (var m in medias)
++                disks.add (m.Id);
++            foreach (var rec in db.table_file.records) {
++                var f = rec.get_data<WixFile> ("wixfile");
++                if (!disks.contains (f.DiskId))
++                    throw new Wixl.Error.FAILED ("file %s: no Media with the Id '%s'", f.Id, f.DiskId);
++            }
++
+             foreach (var m in medias) {
+                 var folder = new GCab.Folder (GCab.Compression.MSZIP);
+ 
+@@ -1294,7 +1303,6 @@ namespace Wixl {
+ 
+         public override void visit_file (WixFile file) throws GLib.Error {
+             file.DiskId = file.DiskId ?? "1";
+-            return_if_fail (file.DiskId == "1");
+ 
+             // a File without an Id gets its file name, which may be taken
+             if (!file_ids.add (file.Id))
+EOF
+  if git apply several-cabinets.patch; then
+    echo "Applied the patch for several cabinets"
+  else
+    echo "WARNING: the patch for several cabinets does not fit to this revision. If the revision does not have the" \
+      "feature itself, Repackage cannot build very large installers." >&2
+  fi
+  rm several-cabinets.patch
+}
+
 build_native() {
   sources=$(mktemp -d)
   trap 'rm -rf "$sources"' EXIT
@@ -58,6 +99,7 @@ build_native() {
   cd "$sources"
   git checkout --quiet "$REF"
   git submodule --quiet update --init --recursive
+  apply_patch
   # The tools have to find their library without LD_LIBRARY_PATH.
   LDFLAGS="-Wl,-rpath,$PREFIX/lib" meson setup _build --prefix "$PREFIX" --libdir lib --buildtype release
   meson compile -C _build

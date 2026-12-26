@@ -164,7 +164,7 @@ class PackagingTest {
     void buildsX86InstallerIfDesired(Scope scope, String folder) throws Exception {
         assumeWixl();
         InstallerConfig config = new InstallerConfig("My App", "Acme", "1.2.3", TestConfigs.UPGRADE_CODE, scope,
-                Arch.X86, UserLocation.LOCAL, "", "", null, null, null, null, null);
+                Arch.X86, UserLocation.LOCAL, "", "", null, null, null, null, null, null);
 
         JsonPath job = build(config, Map.of("zip", zip(Map.of("a.txt", "a"))), true);
 
@@ -230,6 +230,61 @@ class PackagingTest {
         assertTrue(Files.readString(bundle.resolve("README.txt")).contains("No ZIP file was selected"));
         run("sh", bundle.resolve("build.sh").toString());
         assertTrue(Files.exists(bundle.resolve("setup.msi")));
+    }
+
+    @Test
+    void storesIdenticalFilesOnce() throws Exception {
+        assumeWixl();
+        InstallerConfig config = TestConfigs.with(config(Scope.PER_USER,
+                List.of(new Shortcut("App", ShortcutType.FILE, "b/copy.exe", "", "", "z/copy.ico", null)), List.of(),
+                List.of(new ExtraItem("extra/x.txt", false, 4, new Upload("extra", "x.txt"))), null, null),
+                new Packaging(Duplicates.ONCE, null));
+        byte[] zip = zip(Map.of("a/app.exe", "same", "b/copy.exe", "same", "b/other.txt", "other", "empty1", "",
+                "empty2", "", "a/app.ico", "icon", "z/copy.ico", "icon"));
+
+        JsonPath job = build(config, Map.of("zip", zip, "extra", "same".getBytes(StandardCharsets.UTF_8)), false);
+
+        assertEquals("SUCCEEDED", job.getString("status"), () -> job.getString("lines.text"));
+        Path msi = download(job, "setup.msi");
+        assertEquals(List.of("app.exe", "app.ico", "empty1", "empty2", "other.txt"), fileNames(msi));
+        Map<String, String> files = table(msi, "File").stream().collect(Collectors.toMap(
+                row -> row[2].substring(row[2].indexOf('|') + 1), row -> row[0]));
+        List<String[]> copies = table(msi, "DuplicateFile");
+        assertEquals(List.of("copy.exe", "copy.ico", "x.txt"), copies.stream().map(row -> row[3]).sorted().toList());
+        copies.forEach(row -> assertEquals(files.get(row[3].equals("copy.ico") ? "app.ico" : "app.exe"), row[2]));
+        List<String> directories = table(msi, "Directory").stream().map(row -> row[0]).toList();
+        List<String> components = table(msi, "Component").stream().map(row -> row[0]).toList();
+        copies.forEach(row -> assertTrue(directories.contains(row[4]) && components.contains(row[1])));
+        // The directory "z" only has a copy and has to be created. Its parents are only removed together with it.
+        assertEquals(List.of("Acme", "My App", "extra", "z"), createdDirectories(msi));
+        // The original has to be there before the copy is created or deleted.
+        Map<String, Integer> sequence = table(msi, "InstallExecuteSequence").stream()
+                .collect(Collectors.toMap(row -> row[0], row -> Integer.parseInt(row[2])));
+        assertTrue(sequence.get("InstallFiles") < sequence.get("DuplicateFiles"));
+        assertTrue(sequence.get("RemoveDuplicateFiles") < sequence.get("RemoveFiles"));
+
+        Path bundle = unpackBundle(run("/api/bundles", config,
+                Map.of("zip", zip, "extra", "same".getBytes(StandardCharsets.UTF_8)), false));
+        assertTrue(Files.exists(bundle.resolve("payload/a/app.exe")));
+        assertFalse(Files.exists(bundle.resolve("payload/b/copy.exe")));
+        run("sh", bundle.resolve("build.sh").toString());
+        assertEquals(3, table(bundle.resolve("setup.msi"), "DuplicateFile").size());
+    }
+
+    @Test
+    void separateCabinetsNeedPatchedWixl() throws Exception {
+        assumeWixl();
+        InstallerConfig config = TestConfigs.with(config(Scope.PER_USER, List.of(), List.of(), List.of(), null,
+                TestConfigs.zip(false, "a.txt")), new Packaging(null, Cabinets.SEPARATE));
+        boolean supported = tools.inspectWixl().orElseThrow().severalCabinets();
+
+        List<String> fields = given().contentType("application/json").body(json.writeValueAsString(config))
+                .post("/api/validate").then().statusCode(200).extract().path("problems.field");
+
+        assertEquals(supported ? List.of() : List.of("packaging.cabinets"), fields);
+        Path bundle = unpackBundle(run("/api/bundles", config, Map.of("zip", zip(Map.of("a.txt", "a"))), false));
+        assertTrue(Files.isExecutable(bundle.resolve("build-msitools.sh")));
+        assertTrue(Files.readString(bundle.resolve("README.txt")).contains("keep all of them in the same directory"));
     }
 
     @Test
@@ -318,11 +373,11 @@ class PackagingTest {
         InstallerConfig complete = new InstallerConfig(config.name(), config.manufacturer(), config.version(),
                 config.upgradeCode(), config.scope(), config.arch(), config.userLocation(), config.subdirectory(),
                 config.startMenuFolder(), config.shortcuts(), config.environment(), config.extras(), config.dialogs(),
-                new Zip("app.zip", stripRoot, List.of()));
+                config.packaging(), new Zip("app.zip", stripRoot, List.of()));
         var request = given().multiPart("config", "config.json", json.writeValueAsBytes(complete), "application/json");
         files.forEach((key, content) -> request.multiPart(key, key, content));
         String id = request.post(url).then().statusCode(200).extract().path("id");
-        for (int i = 0; i < 300; i++) {
+        for (int i = 0; i < 1200; i++) {
             JsonPath state = given().get("/api/jobs/" + id).then().statusCode(200).extract().jsonPath();
             if (state.getBoolean("finished")) {
                 Map<String, Object> result = new LinkedHashMap<>(state.getMap("$"));
@@ -341,8 +396,14 @@ class PackagingTest {
         return Files.write(directory.resolve(file), content);
     }
 
+    private List<String> createdDirectories(Path msi) throws Exception {
+        List<String> ids = table(msi, "CreateFolder").stream().map(row -> row[0]).toList();
+        return table(msi, "Directory").stream().filter(row -> ids.contains(row[0]))
+                .map(row -> row[2].substring(row[2].indexOf('|') + 1)).sorted().toList();
+    }
+
     /** Newer versions of wixl also write short names: abcdefgh.txt|long name.txt */
-    private List<String> fileNames(Path msi) throws Exception {
+    protected List<String> fileNames(Path msi) throws Exception {
         return table(msi, "File").stream().map(row -> row[2].substring(row[2].indexOf('|') + 1)).sorted().toList();
     }
 

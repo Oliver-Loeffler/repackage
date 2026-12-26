@@ -1,20 +1,18 @@
 package org.repackage.build;
 
-import java.io.ByteArrayInputStream;
 import java.io.IOException;
-import java.io.InputStream;
-import java.io.OutputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Files;
-import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -32,9 +30,8 @@ import org.repackage.config.InstallerConfig.Dialogs;
 import org.repackage.config.InstallerConfig.Shortcut;
 import org.repackage.config.InstallerConfig.Upload;
 import org.repackage.config.Payload;
-import org.repackage.config.Payload.PayloadFile;
-import org.repackage.config.Payload.Source;
 import org.repackage.config.Problem;
+import org.repackage.wix.FileLayout;
 import org.repackage.wix.WixGenerator;
 
 import io.quarkus.runtime.ShutdownEvent;
@@ -87,7 +84,7 @@ public class PackagingService {
             return ConfigValidator.validate(config, payload, !hasZip);
         }
         List<Problem> problems = new ArrayList<>(ConfigValidator.validate(config, payload));
-        problems.addAll(tools.problems(config));
+        problems.addAll(tools.problems(config, payload));
         return problems;
     }
 
@@ -150,9 +147,11 @@ public class PackagingService {
         } finally {
             workDirectory.delete(job.uploads());
             workDirectory.delete(job.sources());
+            workDirectory.delete(job.installerDirectory());
             if (result == Job.Status.FAILED) {
                 workDirectory.delete(job.msiFile());
                 workDirectory.delete(job.bundleFile());
+                workDirectory.delete(job.installerArchive());
             }
             job.status(result);
         }
@@ -163,6 +162,7 @@ public class PackagingService {
         JobLog log = job.log();
         InstallerConfig config = job.config();
         Payload payload;
+        FileLayout layout;
         log.info("Packaging " + config.name() + " " + config.version());
         Path payloadDirectory = Files.createDirectories(job.sources().resolve(WixGenerator.PAYLOAD_DIRECTORY));
 
@@ -180,13 +180,31 @@ public class PackagingService {
                 throw new PackagingException("The server has " + spaceProblem.get());
             }
             log.info("Unpacking " + payload.files().size() + " files");
-            unpack(payload, zip, uploads, payloadDirectory, log);
+            Unpacker.Result files = new Unpacker(zip, uploads, payloadDirectory).unpack(payload,
+                    FileLayout.storesOnce(config, payload), log);
+            if (!files.originals().isEmpty()) {
+                log.info(String.format(Locale.ENGLISH,
+                        "%,d of them have the same content as another one and are not stored again, this saves %,d MB",
+                        files.originals().size(), files.savedBytes() / 1_000_000));
+            }
+            // Somebody who builds a bundle can get a wixl with this feature, it contains the script for that.
+            boolean severalCabinets = job.goal() == Job.Goal.BUNDLE
+                    || tools.inspectWixl().map(MsiTools.Wixl::severalCabinets).orElse(false);
+            layout = FileLayout.of(config, payload, files.stored(), files.originals(), severalCabinets);
+        }
+        if (layout.tooLargeToEmbed()) {
+            throw new PackagingException("The installer would be larger than 2 GB, which Windows does not support."
+                    + " Select separate files for the cabinets");
+        }
+        if (layout.cabinetCount() > 1 || !layout.embedded()) {
+            log.info("Cabinets: " + layout.cabinetCount()
+                    + (layout.embedded() ? ", as a part of the MSI" : ", as separate files"));
         }
 
         List<String> options = convertAssets(config, uploads, job.sources(), log);
 
         log.info("Generating main.wxs");
-        Files.writeString(job.wxsFile(), generator.generate(config, payload));
+        Files.writeString(job.wxsFile(), generator.generate(config, payload, layout));
         Files.copy(job.wxsFile(), job.sources().resolve("main.wxs"));
 
         if (job.goal() == Job.Goal.BUNDLE) {
@@ -194,74 +212,24 @@ public class PackagingService {
                 log.info("No ZIP file was selected, so the bundle only contains the additional files");
             }
             log.info("Creating the bundle");
-            bundleWriter.write(job, config, options, uploads);
+            bundleWriter.write(job, config, layout, options, uploads);
             return;
         }
         tools.inspectWixl().ifPresent(wixl -> log.info("Building with wixl " + wixl.version()));
-        String output = job.sources().relativize(job.msiFile()).toString();
+        Path msi = layout.embedded() ? job.msiFile()
+                : Files.createDirectories(job.installerDirectory()).resolve(job.baseName() + ".msi");
+        String output = job.sources().relativize(msi).toString();
         for (List<String> command : BuildCommands.create(tools.wixl(), tools.msibuild(), config, options, output)) {
             log.info("$ " + BuildCommands.toShell(command));
             runTool(job, line -> log.add(Stream.STDOUT, line), command);
         }
-        verifyFileCount(job, payload.files().size());
-    }
-
-    private static void unpack(Payload payload, ZipSource zip, Map<String, Path> uploads, Path target, JobLog log)
-            throws IOException, PackagingException {
-        long remaining = Payload.MAX_BYTES;
-        for (PayloadFile file : payload.files()) {
-            Path path;
-            try {
-                path = target.resolve(file.path()).normalize();
-            } catch (InvalidPathException e) {
-                throw new PackagingException("Cannot store \"" + file.path()
-                        + "\". The application must run with a UTF-8 locale, for example LC_ALL=C.UTF-8", e);
-            }
-            if (!path.startsWith(target)) {
-                throw new PackagingException("\"" + file.path() + "\" is outside of the installation directory");
-            }
-            Files.createDirectories(path.getParent());
-            if (file.source() instanceof Source.FromUpload(String key)) {
-                log.info("Adding " + file.path());
-                Files.move(upload(uploads, key, file.path()), path);
-                remaining -= Files.size(path);
-            } else {
-                try (InputStream in = open(file.source(), zip); OutputStream out = Files.newOutputStream(path)) {
-                    remaining -= copy(in, out, remaining);
-                }
-            }
-            if (remaining < 0) {
-                throw new PackagingException(Payload.tooLargeMessage());
-            }
+        verify(job, msi, layout, payload.files().size());
+        if (!layout.embedded()) {
+            log.info("Packing the MSI and its cabinets into a ZIP file");
+            workDirectory.delete(payloadDirectory);
+            Archives.zip(job.installerDirectory(), job.baseName(), job.installerArchive(), false, Set.of());
+            workDirectory.delete(job.installerDirectory());
         }
-    }
-
-    private static InputStream open(Source source, ZipSource zip) throws IOException {
-        return switch (source) {
-            case Source.FromZip(String entryName) -> zip.content(entryName);
-            case Source.Generated(byte[] content) -> new ByteArrayInputStream(content);
-            case Source.FromUpload upload -> throw new IllegalArgumentException(upload.key());
-        };
-    }
-
-    /** Stops after the limit, because the sizes in a ZIP file can be wrong. */
-    private static long copy(InputStream in, OutputStream out, long limit) throws IOException {
-        byte[] buffer = new byte[65536];
-        long total = 0;
-        int count;
-        while (total <= limit && (count = in.read(buffer)) > 0) {
-            out.write(buffer, 0, count);
-            total += count;
-        }
-        return total;
-    }
-
-    private static Path upload(Map<String, Path> uploads, String key, String description) throws PackagingException {
-        Path file = uploads.get(key);
-        if (file == null) {
-            throw new PackagingException("The file for \"" + description + "\" was not uploaded");
-        }
-        return file;
     }
 
     /**
@@ -277,7 +245,7 @@ public class PackagingService {
             Shortcut shortcut = config.shortcuts().get(i);
             if (shortcut.iconUpload() != null) {
                 String name = shortcut.iconUpload().fileName();
-                Assets.copyIcon(upload(uploads, shortcut.iconUpload().key(), name), name,
+                Assets.copyIcon(Unpacker.upload(uploads, shortcut.iconUpload().key(), name), name,
                         sources.resolve(WixGenerator.uploadedIcon(i)));
             }
         }
@@ -291,7 +259,7 @@ public class PackagingService {
             Path target = sources.resolve("License.rtf");
             if (dialogs.licenseFile() != null) {
                 Upload file = dialogs.licenseFile();
-                Assets.convertLicense(upload(uploads, file.key(), file.fileName()), target);
+                Assets.convertLicense(Unpacker.upload(uploads, file.key(), file.fileName()), target);
             } else {
                 Assets.writeLicense(dialogs.licenseText(), target);
             }
@@ -314,21 +282,37 @@ public class PackagingService {
 
     private static void convertImage(Upload image, Map<String, Path> uploads, Path sources, String target, int width,
             int height) throws IOException, PackagingException {
-        Assets.convertImage(upload(uploads, image.key(), image.fileName()), image.fileName(), sources.resolve(target),
-                width, height);
+        Assets.convertImage(Unpacker.upload(uploads, image.key(), image.fileName()), image.fileName(),
+                sources.resolve(target), width, height);
     }
 
     /** For some mistakes wixl only prints a warning and leaves the file out. */
-    private void verifyFileCount(Job job, int expected) throws PackagingException, InterruptedException {
-        List<String> lines = new ArrayList<>();
-        runTool(job, lines::add, List.of(tools.msiinfo(), "export", job.msiFile().toString(), "File"));
-        // Three header lines: column names, column types, and the table with its keys.
-        int actual = lines.size() - 3;
-        if (actual != expected) {
-            throw new PackagingException(
-                    "The installer contains " + actual + " files instead of " + expected + ", see the output of wixl");
+    private void verify(Job job, Path msi, FileLayout layout, int expected)
+            throws PackagingException, InterruptedException, IOException {
+        int stored = countRows(job, msi, "File");
+        int copies = layout.hasCopies() ? countRows(job, msi, "DuplicateFile") : 0;
+        if (stored + copies != expected) {
+            throw new PackagingException("The installer contains " + (stored + copies) + " files instead of " + expected
+                    + ", see the output of wixl");
         }
-        job.log().info("Verified: the installer contains " + actual + " files");
+        if (!layout.embedded()) {
+            int packed = 0;
+            for (int i = 1; i <= layout.cabinetCount(); i++) {
+                packed += Archives.cabinetFileCount(msi.resolveSibling(FileLayout.cabinetName(i)));
+            }
+            if (packed != stored) {
+                throw new PackagingException("The cabinets contain " + packed + " files instead of " + stored);
+            }
+        }
+        job.log().info("Verified: the installer contains " + expected + " files"
+                + (copies > 0 ? ", " + copies + " of them as copies" : ""));
+    }
+
+    private int countRows(Job job, Path msi, String table) throws PackagingException, InterruptedException {
+        List<String> lines = new ArrayList<>();
+        runTool(job, lines::add, List.of(tools.msiinfo(), "export", msi.toString(), table));
+        // Three header lines: column names, column types, and the table with its keys.
+        return lines.size() - 3;
     }
 
     private void runTool(Job job, Consumer<String> stdout, List<String> command)

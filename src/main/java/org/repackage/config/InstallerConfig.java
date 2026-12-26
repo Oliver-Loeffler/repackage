@@ -23,6 +23,7 @@ public record InstallerConfig(
         List<EnvironmentVariable> environment,
         List<ExtraItem> extras,
         Dialogs dialogs,
+        Packaging packaging,
         Zip zip) {
 
     public InstallerConfig {
@@ -37,6 +38,7 @@ public record InstallerConfig(
         environment = copy(environment);
         extras = copy(extras);
         dialogs = dialogs == null ? new Dialogs(false, false, null, null, "", null) : dialogs;
+        packaging = packaging == null ? new Packaging(null, null) : packaging;
         zip = zip == null ? new Zip("", false, List.of()) : zip;
     }
 
@@ -116,6 +118,31 @@ public record InstallerConfig(
         }
     }
 
+    public enum Duplicates {
+        /** Like {@link #ONCE} for large packages, otherwise like {@link #EACH}. */
+        AUTO,
+        /** Files with the same content are stored once, and Windows creates the copies. */
+        ONCE,
+        EACH
+    }
+
+    public enum Cabinets {
+        /** In the MSI, unless that would get too large. */
+        AUTO,
+        EMBEDDED,
+        /** As files that have to be in the same directory as the MSI. */
+        SEPARATE
+    }
+
+    /** How the files are stored. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Packaging(Duplicates duplicates, Cabinets cabinets) {
+        public Packaging {
+            duplicates = duplicates == null ? Duplicates.AUTO : duplicates;
+            cabinets = cabinets == null ? Cabinets.AUTO : cabinets;
+        }
+    }
+
     /** Reference to an uploaded file: {@code key} is the name of the part in the multipart request. */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Upload(String key, String fileName) {
@@ -136,7 +163,7 @@ public record InstallerConfig(
 
     public InstallerConfig withZipEntries(List<ZipItem> entries) {
         return new InstallerConfig(name, manufacturer, version, upgradeCode, scope, arch, userLocation, subdirectory,
-                startMenuFolder, shortcuts, environment, extras, dialogs,
+                startMenuFolder, shortcuts, environment, extras, dialogs, packaging,
                 new Zip(zip.fileName(), zip.stripRoot(), entries));
     }
 

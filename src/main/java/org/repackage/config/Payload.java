@@ -20,10 +20,8 @@ import org.repackage.config.InstallerConfig.ZipItem;
  */
 public final class Payload {
 
-    /** Everything goes into a single cabinet folder, which cannot hold more than 65535 blocks of 32 KiB. */
-    public static final long MAX_BYTES = 65535L * 32768;
-    /** The number of files in a cabinet is a 16 bit value. */
-    public static final int MAX_FILES = 65535;
+    /** The format of cabinets does not allow larger files. */
+    public static final long MAX_FILE_SIZE = 0x7FFF8000L;
 
     private static final String LINK_DIRECTORY = "Links";
 
@@ -64,7 +62,7 @@ public final class Payload {
         payload.addExtras(config.extras());
         payload.addLinks(config.shortcuts());
         payload.checkConflicts();
-        payload.checkLimits();
+        payload.checkFileSizes();
         return payload;
     }
 
@@ -192,17 +190,13 @@ public final class Payload {
         }
     }
 
-    private void checkLimits() {
-        if (files.size() > MAX_FILES) {
-            problems.add(new Problem("zip", files.size() + " files are too many, an installer can hold " + MAX_FILES));
+    private void checkFileSizes() {
+        for (PayloadFile file : files.values()) {
+            if (file.size() > MAX_FILE_SIZE) {
+                problems.add(new Problem(fieldOf(file), "\"" + file.path()
+                        + "\" is larger than 2 GB, an installer cannot contain such a file"));
+            }
         }
-        if (totalSize() > MAX_BYTES) {
-            problems.add(new Problem("zip", tooLargeMessage()));
-        }
-    }
-
-    public static String tooLargeMessage() {
-        return "the unpacked files are larger than 2 GB, which is the most that wixl can put into an installer";
     }
 
     private static String fieldOf(PayloadFile file) {

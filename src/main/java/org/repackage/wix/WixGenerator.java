@@ -14,6 +14,9 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.stream.Collectors;
+import java.util.stream.Gatherers;
+import java.util.stream.IntStream;
 
 import jakarta.enterprise.context.ApplicationScoped;
 
@@ -27,9 +30,11 @@ import org.repackage.config.Payload;
 import org.repackage.config.Payload.PayloadFile;
 import org.repackage.config.WindowsPath;
 import org.repackage.wix.WixDocument.Component;
+import org.repackage.wix.WixDocument.Copy;
 import org.repackage.wix.WixDocument.Directory;
 import org.repackage.wix.WixDocument.File;
 import org.repackage.wix.WixDocument.Icon;
+import org.repackage.wix.WixDocument.Media;
 import org.repackage.wix.WixDocument.Shortcut;
 import org.repackage.wix.WixDocument.Variable;
 
@@ -43,6 +48,11 @@ public class WixGenerator {
 
     public static final String PAYLOAD_DIRECTORY = "payload";
 
+    /** Windows allows 1600 components for each feature. */
+    private static final int FEATURE_COMPONENTS = 1000;
+    /** libxml2, which wixl uses, does not accept comments with more than 10 million bytes. */
+    private static final int COMMENT_LENGTH = 1_000_000;
+
     private static final String INSTALL_DIRECTORY = "INSTALLDIR";
     private static final String MENU_DIRECTORY = "MENUDIR";
 
@@ -54,8 +64,8 @@ public class WixGenerator {
         this.json = json;
     }
 
-    public String generate(InstallerConfig config, Payload payload) {
-        return template.data("wix", new Builder(config, payload).build()).render();
+    public String generate(InstallerConfig config, Payload payload, FileLayout layout) {
+        return template.data("wix", new Builder(config, payload, layout).build()).render();
     }
 
     /** Where the uploaded icon of a start menu entry is expected. */
@@ -67,15 +77,17 @@ public class WixGenerator {
 
         private final InstallerConfig config;
         private final Payload payload;
+        private final FileLayout layout;
         private final Map<String, Icon> icons = new LinkedHashMap<>();
         private final List<Directory> directories = new ArrayList<>();
         private final List<String> componentIds = new ArrayList<>();
         /** Makes the component GUIDs unique for the application and its location, but the same for each version. */
         private final String guidPrefix;
 
-        Builder(InstallerConfig config, Payload payload) {
+        Builder(InstallerConfig config, Payload payload, FileLayout layout) {
             this.config = config;
             this.payload = payload;
+            this.layout = layout;
             this.guidPrefix = String.join("|", config.upgradeCode(), baseDirectory(),
                     WindowsPath.normalize(config.effectiveSubdirectory()).toLowerCase(Locale.ROOT));
         }
@@ -88,6 +100,7 @@ public class WixGenerator {
                 addDirectoryPath("ProgramMenuFolder", config.effectiveStartMenuFolder(), MENU_DIRECTORY,
                         List.of(menuComponent()));
             }
+            createParentDirectories();
             directories.forEach(directory -> directory.components().forEach(c -> componentIds.add(c.id())));
             return new WixDocument(
                     config,
@@ -99,8 +112,11 @@ public class WixGenerator {
                     text("Software\\" + registryName(config.manufacturer()) + "\\" + registryName(config.name())),
                     directories,
                     List.copyOf(icons.values()),
-                    componentIds,
-                    commentSafe(json.writeValueAsString(config)));
+                    IntStream.rangeClosed(1, layout.cabinetCount())
+                            .mapToObj(i -> new Media(i, FileLayout.cabinetName(i), layout.embedded() ? "yes" : "no"))
+                            .toList(),
+                    split(componentIds, FEATURE_COMPONENTS),
+                    splitComment(commentSafe(json.writeValueAsString(config)), COMMENT_LENGTH));
         }
 
         private String baseDirectory() {
@@ -124,11 +140,7 @@ public class WixGenerator {
         }
 
         private void addPayloadDirectories() {
-            Map<String, List<Component>> filesByDirectory = new LinkedHashMap<>();
-            for (PayloadFile file : payload.files()) {
-                filesByDirectory.computeIfAbsent(lower(file.directory()), d -> new ArrayList<>())
-                        .add(fileComponent(file));
-            }
+            Map<String, List<PayloadFile>> filesByDirectory = filesByDirectory();
             Set<String> parents = new HashSet<>();
             for (String path : payload.directories()) {
                 if (path.contains("/")) {
@@ -137,7 +149,8 @@ public class WixGenerator {
             }
             for (String path : payload.directories()) {
                 int slash = path.lastIndexOf('/');
-                List<Component> components = filesByDirectory.getOrDefault(lower(path), List.of());
+                List<Component> components = fileComponents(directoryId(path), path,
+                        filesByDirectory.getOrDefault(lower(path), List.of()));
                 if (components.isEmpty() && !parents.contains(lower(path))) {
                     components = List.of(emptyDirectoryComponent(path));
                 }
@@ -156,18 +169,32 @@ public class WixGenerator {
                 result.add(registryComponent(id, false, List.of(), List.of()));
             }
             Component first = result.getFirst();
-            result.set(0, new Component(first.id(), first.guid(), "rm" + id, first.registryRoot(),
-                    first.registryText(), first.createFolder(), first.file(), first.shortcuts(), first.variables()));
+            result.set(0, first.withRemoveFolder("rm" + id));
             directories.add(new Directory(id, parentId, text(name), result));
         }
 
-        private List<Component> installDirectoryComponents() {
-            List<Component> components = new ArrayList<>();
-            for (PayloadFile file : payload.files()) {
-                if (file.directory().isEmpty()) {
-                    components.add(fileComponent(file));
+        /**
+         * On uninstall, directories with the element CreateFolder are removed later than the others. Their parents need
+         * it as well, otherwise these are not empty yet when they should be removed, and stay.
+         */
+        private void createParentDirectories() {
+            Set<String> parents = new HashSet<>();
+            for (int i = directories.size() - 1; i >= 0; i--) { // parents are listed first
+                Directory directory = directories.get(i);
+                List<Component> components = new ArrayList<>(directory.components());
+                if (parents.contains(directory.id())) {
+                    components.set(0, components.getFirst().withCreateFolder());
+                    directories.set(i, new Directory(directory.id(), directory.parentId(), directory.name(), components));
+                }
+                if (components.stream().anyMatch(Component::createFolder)) {
+                    parents.add(directory.parentId());
                 }
             }
+        }
+
+        private List<Component> installDirectoryComponents() {
+            List<Component> components = new ArrayList<>(
+                    fileComponents(INSTALL_DIRECTORY, "", filesByDirectory().getOrDefault("", List.of())));
             if (!config.environment().isEmpty()) {
                 List<Variable> variables = new ArrayList<>();
                 for (EnvironmentVariable variable : config.environment()) {
@@ -180,16 +207,49 @@ public class WixGenerator {
                 // An upgrade, a repair and an uninstall have to find the directory again.
                 Component location = registryComponent("InstallDir", false, List.of(), List.of());
                 components.add(new Component(location.id(), location.guid(), null, location.registryRoot(),
-                        "[INSTALLDIR]", false, null, List.of(), List.of()));
+                        "[INSTALLDIR]", false, List.of(), List.of(), List.of(), List.of()));
             }
             return components;
         }
 
-        private Component fileComponent(PayloadFile file) {
-            String key = lower(file.path());
-            return new Component(id("cmp", key), guid("file:" + key), null, null, null, false,
-                    new File(id("fil", key), text(file.name()), text(PAYLOAD_DIRECTORY + "/" + file.path())),
-                    List.of(), List.of());
+        private Map<String, List<PayloadFile>> filesByDirectory() {
+            return payload.files().stream().collect(Collectors.groupingBy(file -> lower(file.directory())));
+        }
+
+        private List<Component> fileComponents(String directoryId, String path, List<PayloadFile> files) {
+            if (files.isEmpty()) {
+                return List.of();
+            }
+            if (!layout.componentPerDirectory()) {
+                return files.stream().map(file -> fileComponent(id("cmp", file.path()),
+                        "file:" + lower(file.path()), List.of(file(file)), List.of())).toList();
+            }
+            List<File> stored = new ArrayList<>();
+            List<Copy> copies = new ArrayList<>();
+            for (PayloadFile file : files) {
+                layout.originalOf(file).ifPresentOrElse(
+                        original -> copies.add(new Copy(id("cpy", file.path()), fileId(original), directoryId,
+                                text(file.name()))),
+                        () -> stored.add(file(file)));
+            }
+            if (stored.isEmpty()) {
+                // A copy cannot identify a component.
+                return List.of(registryComponent(directoryId, true, copies, List.of(), List.of()));
+            }
+            return List.of(fileComponent(id("cmp", "directory:" + path), "directory:" + lower(path), stored, copies));
+        }
+
+        private Component fileComponent(String id, String guidKey, List<File> files, List<Copy> copies) {
+            return new Component(id, guid(guidKey), null, null, null, false, files, copies, List.of(), List.of());
+        }
+
+        private File file(PayloadFile file) {
+            return new File(fileId(file), text(file.name()), text(PAYLOAD_DIRECTORY + "/" + file.path()),
+                    layout.cabinetOf(file));
+        }
+
+        private static String fileId(PayloadFile file) {
+            return id("fil", file.path());
         }
 
         private Component emptyDirectoryComponent(String path) {
@@ -219,7 +279,7 @@ public class WixGenerator {
                 if (file.isEmpty()) {
                     return null; // wixl would fail, the default icon is better if the ZIP is not known yet
                 }
-                source = PAYLOAD_DIRECTORY + "/" + file.get().path();
+                source = PAYLOAD_DIRECTORY + "/" + layout.originalOf(file.get()).orElse(file.get()).path();
             } else {
                 return null;
             }
@@ -228,11 +288,16 @@ public class WixGenerator {
 
         private Component registryComponent(String name, boolean createFolder, List<Shortcut> shortcuts,
                 List<Variable> variables) {
+            return registryComponent(name, createFolder, List.of(), shortcuts, variables);
+        }
+
+        private Component registryComponent(String name, boolean createFolder, List<Copy> copies,
+                List<Shortcut> shortcuts, List<Variable> variables) {
             // Things in the user profile and the start menu must be identified by a value in the user's part of the
             // registry, everything else belongs to the machine.
             boolean userValue = !config.perMachine() || !shortcuts.isEmpty();
             return new Component("reg" + name, guid("registry:" + name), null, userValue ? "HKCU" : "HKLM", null,
-                    createFolder, null, shortcuts, variables);
+                    createFolder, List.of(), copies, shortcuts, variables);
         }
 
         private String directoryId(String path) {
@@ -255,6 +320,26 @@ public class WixGenerator {
             payload.directories().forEach(all::append);
             return encoder.canEncode(all) ? "1252" : "65001";
         }
+    }
+
+    private static <T> List<List<T>> split(List<T> list, int size) {
+        return list.stream().gather(Gatherers.windowFixed(size)).toList();
+    }
+
+    /** The parts are joined again when the file is opened. */
+    static List<String> splitComment(String text, int length) {
+        List<String> parts = new ArrayList<>();
+        int start = 0;
+        while (text.length() - start > length) {
+            int end = start + length;
+            if (Character.isHighSurrogate(text.charAt(end - 1))) {
+                end--;
+            }
+            parts.add(text.substring(start, end));
+            start = end;
+        }
+        parts.add(text.substring(start));
+        return parts;
     }
 
     private static String part(EnvironmentMode mode) {

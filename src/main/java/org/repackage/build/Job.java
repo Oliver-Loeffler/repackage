@@ -91,6 +91,16 @@ public final class Job {
         return directory.resolve("setup.msi");
     }
 
+    /** For the MSI and the cabinets, if these are separate files. */
+    Path installerDirectory() {
+        return directory.resolve("installer");
+    }
+
+    /** The contents of that directory for the download. */
+    Path installerArchive() {
+        return directory.resolve("installer.zip");
+    }
+
     Path bundleFile() {
         return directory.resolve("bundle.zip");
     }
@@ -110,6 +120,7 @@ public final class Job {
         List<Artifact> result = new ArrayList<>();
         if (status == Status.SUCCEEDED) {
             addArtifact(result, msiFile(), baseName() + ".msi");
+            addArtifact(result, installerArchive(), baseName() + "-installer.zip");
             addArtifact(result, bundleFile(), baseName() + "-bundle.zip");
         }
         addArtifact(result, logFile(), baseName() + ".log");

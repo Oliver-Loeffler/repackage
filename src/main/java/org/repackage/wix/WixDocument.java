@@ -15,8 +15,9 @@ public record WixDocument(
         String registryKey,
         List<Directory> directories,
         List<Icon> icons,
-        List<String> componentIds,
-        String configJson) {
+        List<Media> media,
+        List<List<String>> features,
+        List<String> configJson) {
 
     /** A directory and its components; the parent is either listed before or one of the predefined folders. */
     public record Directory(String id, String parentId, String name, List<Component> components) {
@@ -24,14 +25,33 @@ public record WixDocument(
 
     /**
      * @param removeFolderId set if this component has to remove its directory on uninstall
-     * @param registryRoot set if a registry value identifies the component; otherwise that is its file
+     * @param registryRoot set if a registry value identifies the component; otherwise that is its first file
      * @param registryText the text to store in this registry value; it is a number without a meaning if not set
      */
     public record Component(String id, String guid, String removeFolderId, String registryRoot, String registryText,
-            boolean createFolder, File file, List<Shortcut> shortcuts, List<Variable> variables) {
+            boolean createFolder, List<File> files, List<Copy> copies, List<Shortcut> shortcuts,
+            List<Variable> variables) {
+
+        Component withCreateFolder() {
+            return new Component(id, guid, removeFolderId, registryRoot, registryText, true, files, copies, shortcuts,
+                    variables);
+        }
+
+        Component withRemoveFolder(String removeFolderId) {
+            return new Component(id, guid, removeFolderId, registryRoot, registryText, createFolder, files, copies,
+                    shortcuts, variables);
+        }
     }
 
-    public record File(String id, String name, String source) {
+    /** @param disk the number of the cabinet */
+    public record File(String id, String name, String source, int disk) {
+    }
+
+    /** A file that Windows creates from another one that was installed before. */
+    public record Copy(String id, String fileId, String directoryId, String name) {
+    }
+
+    public record Media(int id, String cabinet, String embedded) {
     }
 
     public record Shortcut(String id, String name, String target, String arguments, String description, String iconId) {
@@ -41,6 +61,15 @@ public record WixDocument(
     }
 
     public record Icon(String id, String source) {
+    }
+
+    /** The default is a single cabinet in the MSI. */
+    public boolean specialMedia() {
+        return media.size() > 1 || !media.getFirst().embedded().equals("yes");
+    }
+
+    public boolean copies() {
+        return directories.stream().flatMap(d -> d.components().stream()).anyMatch(c -> !c.copies().isEmpty());
     }
 
     public String scope() {

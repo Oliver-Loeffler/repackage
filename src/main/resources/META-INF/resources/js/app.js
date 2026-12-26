@@ -71,7 +71,7 @@ function formatSize(bytes) {
 function renderZip() {
   const { file, fileName, entries } = state.zip;
   const files = entries.filter(e => !isDirectory(e.path));
-  const summary = `${files.length} files, ${formatSize(files.reduce((sum, e) => sum + e.size, 0))} unpacked`;
+  const summary = `${files.length.toLocaleString('en')} files, ${formatSize(files.reduce((sum, e) => sum + e.size, 0))} unpacked`;
   $('zip-summary').textContent = file ? summary
     : fileName ? `Select ${fileName} again (${summary})` : 'No file selected';
   const root = commonRoot();
@@ -85,7 +85,8 @@ function renderSuggestions() {
   const paths = new Map(zipFiles());
   state.extras.filter(e => !e.directory).forEach(e => paths.set(normalize(e.path).toLowerCase(), normalize(e.path)));
   const rank = path => PROGRAMS.test(path) ? 0 : DOCUMENTS.test(path) ? 1 : 2;
-  const sorted = [...paths.values()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const { compare } = new Intl.Collator(); // much faster than localeCompare for many files
+  const sorted = [...paths.values()].sort((a, b) => rank(a) - rank(b) || compare(a, b));
   const options = list => list.slice(0, 2000).map(path => new Option('', path));
   $('package-files').replaceChildren(...options(sorted));
   $('package-icons').replaceChildren(...options(sorted.filter(path => /\.ico$/i.test(path))));
@@ -381,6 +382,7 @@ function collect() {
       licenseText: $('license-text').value,
       licenseFile: upload(state.licenseFile),
     },
+    packaging: { duplicates: $('duplicates').value, cabinets: $('cabinets').value },
     zip: { fileName: state.zip.fileName, stripRoot: $('strip-root').checked, entries: state.zip.entries },
   });
   return { config, uploads };
@@ -399,6 +401,8 @@ function apply(config) {
   $('wizard').checked = config.dialogs.wizard;
   $('directory-choice').checked = config.dialogs.directoryChoice === true;
   $('license-text').value = config.dialogs.licenseText;
+  $('duplicates').value = config.packaging?.duplicates ?? 'AUTO';
+  $('cabinets').value = config.packaging?.cabinets ?? 'AUTO';
   state.banner = missing(config.dialogs.banner);
   state.background = missing(config.dialogs.background);
   state.licenseFile = missing(config.dialogs.licenseFile);
@@ -456,12 +460,13 @@ $('open-file').addEventListener('change', async event => {
   if (!file) {
     return;
   }
-  const match = (await file.text()).match(/<!--repackage-config\r?\n([\s\S]*?)\r?\n-->/);
+  // Long configurations are split into several comments.
+  const parts = [...(await file.text()).matchAll(/<!--repackage-config\r?\n([\s\S]*?)\r?\n-->/g)].map(match => match[1]);
   try {
-    if (!match) {
+    if (parts.length === 0) {
       throw new Error('it was not saved by this application');
     }
-    apply(JSON.parse(match[1]));
+    apply(JSON.parse(parts.join('')));
     clearProblems();
     message(`Opened ${file.name}. Select the files again before you submit it.`);
   } catch (e) {

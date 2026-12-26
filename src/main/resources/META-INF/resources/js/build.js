@@ -59,7 +59,7 @@ function showArtifacts(id, artifacts) {
   $('artifacts').replaceChildren(...artifacts.map(artifact => {
     const link = document.createElement('a');
     link.href = `/api/jobs/${id}/files/${artifact.file}`;
-    link.className = ['setup.msi', BUNDLE_FILE].includes(artifact.file) ? 'installer' : '';
+    link.className = ['setup.msi', 'installer.zip', BUNDLE_FILE].includes(artifact.file) ? 'installer' : '';
     link.textContent = `Download ${artifact.downloadName} (${Math.ceil(artifact.size / 1024).toLocaleString('en')} KB)`;
     const item = document.createElement('li');
     item.append(link);

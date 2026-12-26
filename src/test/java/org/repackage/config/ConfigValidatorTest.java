@@ -31,7 +31,7 @@ class ConfigValidatorTest {
     @Test
     void packagesAre64BitByDefault() {
         assertEquals(Arch.X64, new InstallerConfig(null, null, null, null, Scope.PER_USER, null, null, null, null, null,
-                null, null, null, null).arch());
+                null, null, null, null, null).arch());
     }
 
     @Test
@@ -39,7 +39,7 @@ class ConfigValidatorTest {
         assertEquals(
                 List.of("name", "manufacturer", "version", "upgradeCode", "scope", "zip"),
                 fields(new InstallerConfig(null, null, null, null, null, null, null, null, null, null, null, null, null,
-                        null)));
+                        null, null)));
         assertEquals(
                 List.of("shortcuts[0].target", "shortcuts[1].name", "shortcuts[1].target", "environment[0].name",
                         "environment[0].value"),
@@ -55,7 +55,8 @@ class ConfigValidatorTest {
             "1.0-SNAPSHOT,false" })
     void checksVersion(String version, boolean valid) {
         InstallerConfig config = new InstallerConfig("App", "Acme", version, org.repackage.TestConfigs.UPGRADE_CODE,
-                Scope.PER_MACHINE, Arch.X86, UserLocation.LOCAL, "", "", null, null, null, null, zip(false, "a.txt"));
+                Scope.PER_MACHINE, Arch.X86, UserLocation.LOCAL, "", "", null, null, null, null, null,
+                zip(false, "a.txt"));
 
         assertEquals(valid ? List.of() : List.of("version"), fields(config));
     }

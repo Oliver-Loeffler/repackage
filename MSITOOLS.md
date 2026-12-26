@@ -5,6 +5,8 @@ Repackage works around these bugs of `wixl`. The versions are those of `wixl --v
 | Problem | Affected | Fixed upstream |
 |---|---|---|
 | [OK in the folder dialog does nothing](#ok-in-the-folder-dialog-does-nothing) | 0.106.214 (first version with these dialogs that was tested) | not in `c3a27719` of 2026-12-26 |
+| [Files cannot be put into a second cabinet](#files-cannot-be-put-into-a-second-cabinet) | 0.106.73, 0.106.214 | not in `c3a27719`, patched by `scripts/build-msitools.sh` |
+| [Copies without a name are left out](#copies-without-a-name-are-left-out) | 0.106.73, 0.106.214 | not in `c3a27719` |
 | [Environment variables stay after an uninstall](#environment-variables-stay-after-an-uninstall) | 0.106.73 | yes, commit `28ad4bc` |
 
 ## OK in the folder dialog does nothing
@@ -102,6 +104,88 @@ left out on purpose.
   ```
 - The check does not notice events with a wrong effect. Click through new dialogs at least once, in Windows or Wine,
   including *Change…* and *Back*.
+
+## Files cannot be put into a second cabinet
+
+### Problem
+
+`wixl` writes one cabinet for each `Media` element. But for a `File` with another `DiskId` than 1 it prints this message and
+leaves the file out:
+
+```
+wixl_wix_builder_real_visit_file: assertion 'g_strcmp0 (_tmp4_, "1") == 0' failed
+```
+
+The exit code is still 0. So all files have to be in one cabinet, which can only hold 65535 files and 65535 blocks of
+32 KiB. Version 0.106.73 cannot write cabinets outside of the MSI (`EmbedCab="no"`) either.
+
+### Fix
+
+The code that writes the cabinets already supports several ones, only the check is in the way. `scripts/build-msitools.sh`
+applies this patch, which replaces it by an error for a missing `Media` element:
+
+```diff
+diff --git a/tools/wixl/builder.vala b/tools/wixl/builder.vala
+index d2a9155..2b26139 100644
+--- a/tools/wixl/builder.vala
++++ b/tools/wixl/builder.vala
+@@ -372,6 +372,15 @@ namespace Wixl {
+         private void build_cabinet () throws GLib.Error {
+             var sequence = 0;
+ 
++            var disks = new GenericSet<string> (str_hash, str_equal);
++            foreach (var m in medias)
++                disks.add (m.Id);
++            foreach (var rec in db.table_file.records) {
++                var f = rec.get_data<WixFile> ("wixfile");
++                if (!disks.contains (f.DiskId))
++                    throw new Wixl.Error.FAILED ("file %s: no Media with the Id '%s'", f.Id, f.DiskId);
++            }
++
+             foreach (var m in medias) {
+                 var folder = new GCab.Folder (GCab.Compression.MSZIP);
+ 
+@@ -1294,7 +1303,6 @@ namespace Wixl {
+ 
+         public override void visit_file (WixFile file) throws GLib.Error {
+             file.DiskId = file.DiskId ?? "1";
+-            return_if_fail (file.DiskId == "1");
+ 
+             // a File without an Id gets its file name, which may be taken
+             if (!file_ids.add (file.Id))
+```
+
+The version of the result ends with `-dirty` because of the patch. If it does not fit to another revision, the script
+prints a warning and goes on. That is fine if this revision has the feature itself.
+
+### How to prevent it
+
+- Repackage does not trust the version number. It builds a tiny installer with two cabinets and looks at the second one
+  (`MsiTools.writesSeveralCabinets`). Without the feature, it rejects packages that do not fit into one cabinet.
+- After each build it compares the number of files in the MSI, and in separate cabinets, with the expected one
+  (`PackagingService.verify`), because `wixl` reports success even if files are missing.
+
+## Copies without a name are left out
+
+If a `CopyFile` element has no `DestinationName`, the copy should get the name of the original. `wixl` prints
+`wixl_msi_table_duplicate_file_add: assertion 'DestName != NULL' failed` instead and leaves it out. Repackage always writes
+the name.
+
+`wixl` also does not schedule the actions for copies, so nothing would happen during the installation. They have to be in
+the source:
+
+```xml
+<InstallExecuteSequence>
+  <RemoveDuplicateFiles Sequence="3400"/>
+  <DuplicateFiles Sequence="4210"/>
+</InstallExecuteSequence>
+```
+
+## Long comments
+
+`wixl` reads its sources with libxml2, which does not accept comments with more than 10 million bytes ("Comment too big
+found"). Repackage stores its settings and the list of files in a comment of the `main.wxs`, so it splits this into parts
+with one million characters.
 
 ## Environment variables stay after an uninstall
 

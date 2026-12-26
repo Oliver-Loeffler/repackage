@@ -14,9 +14,18 @@ wixl and msibuild from msitools (https://gitlab.gnome.org/GNOME/msitools):
 {#if directoryChoice}
 
 This installer lets the user choose the installation folder. That needs a newer
-wixl than most distributions have (0.106 is too old). If wixl fails to open
-WixUI_InstallDir.wxs or InstallDirDlg.wxs, build the current version first. This
-does not change the installed one:
+wixl than most distributions have (0.106 is too old). It fails to open
+WixUI_InstallDir.wxs or InstallDirDlg.wxs.
+{/if}
+{#if severalCabinets}
+
+This installer has several cabinets or separate ones. That needs a wixl with a
+patch. Others print "assertion failed" for visit_file and leave files out, or do
+not write the cabinets.
+{/if}
+{#if directoryChoice || severalCabinets}
+
+Build the right version of wixl first. This does not change the installed one:
 
   sh build-msitools.sh
 {/if}
@@ -29,14 +38,15 @@ Run this in the directory with this file:
 
 or enter the commands yourself:
 
-{#if directoryChoice}
+{#if directoryChoice || severalCabinets}
   PATH="$HOME/.local/share/repackage/msitools/bin:$PATH"
 {/if}
 {#for command in commands}
   {command}
 {/for}
 
-The result is {output}.
+The result is {output}{#if separate} and the files cab*.cab. The MSI only works together with them, so
+keep all of them in the same directory{/if}.
 {#if config.environment}
 
 The commands after wixl are necessary because wixl 0.106 does not mark environment
@@ -49,6 +59,10 @@ Contents
   main.wxs     Definition of the installer. It can also be opened in Repackage with
                "Open configuration".
   payload/     The files that are installed. New files have to be added to main.wxs.
+{#if copies}
+               Files with the same content are only contained once. The others are
+               listed as CopyFile in main.wxs, Windows creates them.
+{/if}
   assets/      Uploaded icons of the start menu entries, if there are any.
   License.rtf  The license and ...
   ui/bitmaps/  ... the images for the dialogs, if there are any. wixl finds them by

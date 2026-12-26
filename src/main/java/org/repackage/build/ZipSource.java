@@ -37,6 +37,11 @@ final class ZipSource implements AutoCloseable {
         return zip.stream().map(entry -> new ZipItem(entry.getName(), Math.max(entry.getSize(), 0))).toList();
     }
 
+    /** The compressed size. */
+    long packedSize(String entryName) {
+        return zip.getEntry(entryName).getCompressedSize();
+    }
+
     InputStream content(String entryName) throws IOException {
         InputStream stream = zip.getInputStream(zip.getEntry(entryName));
         if (stream == null) {

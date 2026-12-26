@@ -7,11 +7,15 @@ import static org.repackage.TestConfigs.config;
 
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.repackage.config.InstallerConfig;
@@ -40,6 +44,62 @@ class UpstreamWixlTest extends PackagingTest {
     @BeforeAll
     static void assumeUpstreamTools() {
         assumeTrue(Files.isExecutable(Path.of(HOME, "bin/wixl")), "scripts/build-msitools.sh was not run");
+    }
+
+    @Test
+    void separateCabinetsAreDownloadedTogether() throws Exception {
+        InstallerConfig config = TestConfigs.with(config(Scope.PER_USER, List.of(),
+                List.of(new EnvironmentVariable("APP_HOME", "x", EnvironmentMode.SET)), List.of(), null, null),
+                new Packaging(null, Cabinets.SEPARATE));
+
+        JsonPath job = build(config, Map.of("zip", zip(Map.of("a.txt", "a", "b/ü.txt", "b"))), false);
+
+        assertEquals("SUCCEEDED", job.getString("status"), () -> job.getString("lines.text"));
+        assertEquals(List.of("installer.zip", "build.log", "main.wxs"), job.getList("artifacts.file"));
+        run("unzip", "-q", download(job, "installer.zip").toString(), "-d", directory.toString());
+        Path installer = directory.resolve("My-App-1.2.3-x64");
+        assertEquals("cab1.cab", table(installer.resolve("My-App-1.2.3-x64.msi"), "Media").getFirst()[3]);
+        assertEquals("=-APP_HOME", table(installer.resolve("My-App-1.2.3-x64.msi"), "Environment").getFirst()[1]);
+        assertEquals(2, cabinetFiles(installer.resolve("cab1.cab")));
+    }
+
+    /** More files than one cabinet is used for, more components than a feature can have, and a long configuration. */
+    @Test
+    void largePackageHasSeveralCabinetsAndFeatures() throws Exception {
+        Map<String, String> files = new LinkedHashMap<>();
+        for (int i = 0; i < 31_500; i++) {
+            files.put("directory " + i / 25 + "/file with a long name " + i + ".txt", "content " + (i < 100 ? 0 : i));
+        }
+
+        JsonPath job = build(TestConfigs.with(config(Scope.PER_USER, List.of(), List.of(), List.of(), null, null),
+                new Packaging(null, Cabinets.SEPARATE)), Map.of("zip", zip(files)), false);
+
+        assertEquals("SUCCEEDED", job.getString("status"), () -> job.getString("lines.text"));
+        run("unzip", "-q", download(job, "installer.zip").toString(), "-d", directory.toString());
+        Path installer = directory.resolve("My-App-1.2.3-x64");
+        Path msi = installer.resolve("My-App-1.2.3-x64.msi");
+        assertEquals(99, table(msi, "DuplicateFile").size());
+        List<Integer> sequences = table(msi, "File").stream().map(row -> Integer.parseInt(row[7])).sorted().toList();
+        assertEquals(java.util.stream.IntStream.rangeClosed(1, 31_401).boxed().toList(), sequences);
+        assertEquals(List.of("30000", "31401"), table(msi, "Media").stream().map(row -> row[1]).toList());
+        assertEquals(30_000, cabinetFiles(installer.resolve("cab1.cab")));
+        assertEquals(1_401, cabinetFiles(installer.resolve("cab2.cab")));
+        Map<String, Long> components = table(msi, "FeatureComponents").stream()
+                .collect(Collectors.groupingBy(row -> row[0], Collectors.counting()));
+        assertEquals(table(msi, "Component").size(), components.values().stream().mapToLong(n -> n).sum());
+        assertTrue(components.values().stream().allMatch(n -> n <= 1600), components.toString());
+
+        // The same as in app.js.
+        String config = Pattern.compile("<!--repackage-config\\r?\\n([\\s\\S]*?)\\r?\\n-->")
+                .matcher(Files.readString(download(job, "main.wxs"))).results().map(part -> part.group(1))
+                .collect(Collectors.joining());
+        assertEquals(31_500, json.readValue(config, InstallerConfig.class).zip().entries().size());
+    }
+
+    private static int cabinetFiles(Path cabinet) throws Exception {
+        java.nio.ByteBuffer header = java.nio.ByteBuffer.wrap(Files.readAllBytes(cabinet))
+                .order(java.nio.ByteOrder.LITTLE_ENDIAN);
+        return Short.toUnsignedInt(header.getShort(28));
     }
 
     @ParameterizedTest

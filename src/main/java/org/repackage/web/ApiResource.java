@@ -32,6 +32,7 @@ import org.repackage.build.PackagingService;
 import org.repackage.config.InstallerConfig;
 import org.repackage.config.Payload;
 import org.repackage.config.Problem;
+import org.repackage.wix.FileLayout;
 import org.repackage.wix.WixGenerator;
 
 import tools.jackson.core.JacksonException;
@@ -88,7 +89,8 @@ public class ApiResource {
     @Consumes(MediaType.APPLICATION_JSON)
     @Produces(MediaType.APPLICATION_XML)
     public Response wxs(InstallerConfig config) {
-        return Response.ok(generator.generate(config, Payload.of(config)))
+        Payload payload = Payload.of(config);
+        return Response.ok(generator.generate(config, payload, FileLayout.preview(config, payload)))
                 .header(HttpHeaders.CONTENT_DISPOSITION, attachment("main.wxs")).build();
     }
 

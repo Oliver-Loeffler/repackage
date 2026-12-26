@@ -11,8 +11,9 @@ generates a `main.wxs` in the format of the WiX Toolset 3 and builds it with `wi
 
 ### Newer version of wixl
 
-The dialog in which the user chooses the installation folder needs a newer `wixl` than most distributions have. The
-msitools project does not publish binaries for Linux, so this script builds its current sources:
+Two features need a newer `wixl` than most distributions have: the dialog in which the user chooses the installation
+folder, and several or separate cabinets for [large packages](#large-packages). The msitools project does not publish
+binaries for Linux, so this script builds its current sources, with one [patch](MSITOOLS.md):
 
 ```shell
 scripts/build-msitools.sh
@@ -53,6 +54,29 @@ soon as it is complete. It also works if no ZIP file is selected.
 
 If there are several jobs, the tab *Build* has a list to switch between them.
 
+## Large packages
+
+A cabinet, which contains the compressed files of an installer, can only hold 65535 files and 2 GB, and an MSI cannot be
+larger than 2 GB. Packages with more than 10,000 files or 1 GB (unpacked) are therefore built differently:
+
+- **Several cabinets**, each with at most 30,000 files and 1 GB (unpacked). They are part of the MSI as long as this has
+  less than about 1 GB. Otherwise they are separate files, and the result is a ZIP file with the MSI and its `cab*.cab`.
+  The MSI only works together with them in the same directory. Windows needs them again for repairs.
+- **Identical files are stored once.** Windows creates the copies during the installation (table `DuplicateFile`). The
+  installed size is the same. A reinstallation restores missing copies, but may not correct changed ones; upgrades and
+  uninstalls remove all of them.
+- **One component for each folder** instead of each file, in features with at most 1,000 components. Windows allows 1,600.
+
+*Identical files* and *Cabinets* in the setup change the first two, also for small packages. A single file cannot be
+larger than 2 GB.
+
+As an example, Rtools45 has 52,458 files with 3.3 GB. Only 182 MB of this are copies, and the MSI has 990 MB. The original
+EXE has 480 MB because of its much better compression (LZMA), which Windows Installer does not support.
+
+Everything is on the disk several times during the build: plan for the size of the ZIP plus twice the size of the unpacked
+files. `wixl` keeps the cabinets in memory, that is about the size of the finished installer. An upload can have 20 GB
+(`quarkus.http.limits.max-body-size`), and `wixl` one hour (`repackage.tool-timeout`).
+
 ## Disk space
 
 Uploads and jobs are stored in `repackage.work-dir`, by default `/var/tmp/repackage`.
@@ -71,7 +95,6 @@ Uploads and jobs are stored in `repackage.work-dir`, by default `/var/tmp/repack
 - Per-user packages need no administrator.
 - If the user may choose the installation folder, the installer remembers it in the registry for upgrades and uninstalls.
   It can also be set without the wizard: `msiexec /i setup.msi INSTALLDIR=D:\Example /qn`.
-- Files are limited to 2 GB (unpacked) and 65535 per installer, because `wixl` can only write a single cabinet.
 - The MSI is not signed. Use for example `osslsigncode` to do that.
 - `wixl` 0.106 inverts `Permanent` of environment variables, so they would stay after an uninstall. The application
   corrects that in the finished MSI. A bundle has the commands for that, too. If you only run `wixl` with a saved
