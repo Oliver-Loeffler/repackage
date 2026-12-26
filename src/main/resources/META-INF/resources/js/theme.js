@@ -1,19 +1,32 @@
 // Loaded before the page is painted, so that the theme does not flash.
 (() => {
-  const root = document.documentElement;
-  const preferred = matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'darcula';
-  root.dataset.theme = localStorage.getItem('theme') ?? preferred;
+  const KEY = 'theme';
+  const system = matchMedia('(prefers-color-scheme: dark)');
+  const systemTheme = () => system.matches ? 'dark' : 'light';
 
+  function apply() {
+    const stored = localStorage.getItem(KEY);
+    const theme = ['dark', 'light'].includes(stored) ? stored : systemTheme();
+    document.documentElement.dataset.theme = theme;
+    const toggle = document.getElementById('dark-mode');
+    if (toggle) {
+      toggle.checked = theme === 'dark';
+    }
+  }
+
+  apply();
+  system.addEventListener('change', apply);
   document.addEventListener('DOMContentLoaded', () => {
-    const button = document.getElementById('theme-toggle');
-    const label = () => {
-      button.textContent = root.dataset.theme === 'light' ? 'Darcula' : 'IntelliJ Light';
-    };
-    label();
-    button.addEventListener('click', () => {
-      root.dataset.theme = root.dataset.theme === 'light' ? 'darcula' : 'light';
-      localStorage.setItem('theme', root.dataset.theme);
-      label();
+    apply();
+    document.getElementById('dark-mode').addEventListener('change', event => {
+      const theme = event.target.checked ? 'dark' : 'light';
+      // Only a deviation from the system is stored. Otherwise the page continues to follow the system.
+      if (theme === systemTheme()) {
+        localStorage.removeItem(KEY);
+      } else {
+        localStorage.setItem(KEY, theme);
+      }
+      apply();
     });
   });
 })();

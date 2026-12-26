@@ -13,6 +13,23 @@
 
     <!-- Always overwrite files: an upgrade must not keep an old file because of its version number. -->
     <Property Id="REINSTALLMODE" Value="amus"/>
+    {#if wix.directoryChoice}
+
+    <!-- The directory that the user selected last time is the default for upgrades. It also has to be known for repairs
+         and uninstalls. A directory in the command line has precedence: msiexec /i setup.msi INSTALLDIR=D:\Example -->
+    <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR"/>
+    <Property Id="INSTALLDIR" Secure="yes"/>
+    <Property Id="PREVIOUSDIR" Secure="yes">
+      <RegistrySearch Id="PreviousDir" Root="{wix.registryRoot}" Key="{wix.registryKey}" Name="regInstallDir" Type="raw" Win64="{wix.win64}"/>
+    </Property>
+    <CustomAction Id="UsePreviousDir" Property="INSTALLDIR" Value="[PREVIOUSDIR]"/>
+    <InstallUISequence>
+      <Custom Action="UsePreviousDir" After="AppSearch">PREVIOUSDIR AND NOT INSTALLDIR</Custom>
+    </InstallUISequence>
+    <InstallExecuteSequence>
+      <Custom Action="UsePreviousDir" After="AppSearch">PREVIOUSDIR AND NOT INSTALLDIR</Custom>
+    </InstallExecuteSequence>
+    {/if}
     {#if wix.icons}
     <Property Id="ARPPRODUCTICON" Value="{wix.icons.get(0).id}"/>
     {/if}
@@ -37,7 +54,7 @@
           <File Id="{component.file.id}" Name="{component.file.name}" Source="{component.file.source}" KeyPath="yes"/>
           {/if}
           {#if component.registryRoot}
-          <RegistryValue Root="{component.registryRoot}" Key="{wix.registryKey}" Name="{component.id}" Type="integer" Value="1" KeyPath="yes"/>
+          <RegistryValue Root="{component.registryRoot}" Key="{wix.registryKey}" Name="{component.id}" {#if component.registryText}Type="string" Value="{component.registryText}"{#else}Type="integer" Value="1"{/if} KeyPath="yes"/>
           {/if}
           {#for shortcut in component.shortcuts}
           <Shortcut Id="{shortcut.id}" Name="{shortcut.name}" Target="{shortcut.target}" WorkingDirectory="INSTALLDIR"{#if shortcut.arguments} Arguments="{shortcut.arguments}"{/if}{#if shortcut.description} Description="{shortcut.description}"{/if}{#if shortcut.iconId} Icon="{shortcut.iconId}" IconIndex="0"{/if}/>
@@ -62,15 +79,18 @@
     {#if wix.license}
 
     <!-- Expects License.rtf, and optionally ui/bitmaps/bannrbmp.bmp and ui/bitmaps/dlgbmp.bmp, next to this file. -->
-    <UIRef Id="WixUI_Minimal"/>
+    <UIRef Id="{#if wix.directoryChoice}WixUI_InstallDir{#else}WixUI_Minimal{/if}"/>
     {#else if wix.wizard}
 
     <UIRef Id="WizardWithoutLicense"/>
     {/if}
+    {#if wix.directoryChoice}
+    <UIRef Id="BrowseDialogEvents"/>
+    {/if}
   </Product>
   {#if wix.wizard && !wix.license}
 
-  <!-- Like WixUI_Minimal, but it starts with a welcome page instead of the license agreement. -->
+  <!-- Like {#if wix.directoryChoice}WixUI_InstallDir, but without{#else}WixUI_Minimal, but it starts with a welcome page instead of{/if} the license agreement. -->
   <Fragment>
     <UI Id="WizardWithoutLicense">
       <TextStyle Id="WixUI_Font_Normal" FaceName="Tahoma" Size="8"/>
@@ -92,8 +112,22 @@
       <DialogRef Id="OutOfRbDiskDlg"/>
 
       <Publish Dialog="ExitDialog" Control="Finish" Event="EndDialog" Value="Return" Order="999"/>
+      {#if wix.directoryChoice}
+      <DialogRef Id="InstallDirDlg"/>
+      <DialogRef Id="BrowseDlg"/>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="InstallDirDlg" Condition="NOT Installed"/>
+      <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Condition="Installed AND PATCH"/>
+      <Publish Dialog="InstallDirDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Condition="1"/>
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="SetTargetPath" Value="[WIXUI_INSTALLDIR]" Order="1" Condition="1"/>
+      <Publish Dialog="InstallDirDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg" Order="2" Condition="1"/>
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Property="_BrowseProperty" Value="[WIXUI_INSTALLDIR]" Order="1" Condition="1"/>
+      <Publish Dialog="InstallDirDlg" Control="ChangeFolder" Event="SpawnDialog" Value="BrowseDlg" Order="2" Condition="1"/>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="InstallDirDlg" Order="1" Condition="NOT Installed"/>
+      <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="1" Condition="Installed AND PATCH"/>
+      {#else}
       <Publish Dialog="WelcomeDlg" Control="Next" Event="NewDialog" Value="VerifyReadyDlg"/>
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="WelcomeDlg" Order="1" Condition="NOT Installed OR PATCH"/>
+      {/if}
       <Publish Dialog="VerifyReadyDlg" Control="Back" Event="NewDialog" Value="MaintenanceTypeDlg" Order="2" Condition="Installed AND NOT PATCH"/>
       <Publish Dialog="MaintenanceWelcomeDlg" Control="Next" Event="NewDialog" Value="MaintenanceTypeDlg"/>
       <Publish Dialog="MaintenanceTypeDlg" Control="RepairButton" Event="NewDialog" Value="VerifyReadyDlg"/>
@@ -101,6 +135,18 @@
       <Publish Dialog="MaintenanceTypeDlg" Control="Back" Event="NewDialog" Value="MaintenanceWelcomeDlg"/>
     </UI>
     <UIRef Id="WixUI_Common"/>
+  </Fragment>
+  {/if}
+  {#if wix.directoryChoice}
+
+  <!-- The dialogs for the installation directory in wixl 0.106.214 lack the events of this button. Their condition is always
+       true, but it is written differently than usual, so that they do not collide with those of a corrected version.
+       MSITOOLS.md in the sources of Repackage describes the details. -->
+  <Fragment>
+    <UI Id="BrowseDialogEvents">
+      <Publish Dialog="BrowseDlg" Control="OK" Event="SetTargetPath" Value="[_BrowseProperty]" Order="1" Condition="1 = 1"/>
+      <Publish Dialog="BrowseDlg" Control="OK" Event="EndDialog" Value="Return" Order="2" Condition="1 = 1"/>
+    </UI>
   </Fragment>
   {/if}
 </Wix>

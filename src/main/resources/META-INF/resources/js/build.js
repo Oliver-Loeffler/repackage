@@ -3,10 +3,35 @@
 const $ = id => document.getElementById(id);
 
 const POLL_INTERVAL = 700;
+const BUNDLE_FILE = 'bundle.zip';
+const GOALS = {
+  INSTALLER: { url: '/api/jobs', label: 'Installer' },
+  BUNDLE: { url: '/api/bundles', label: 'Bundle' },
+};
 const LABELS = { QUEUED: 'Waiting…', RUNNING: 'Building…', SUCCEEDED: 'Succeeded', FAILED: 'Failed' };
 
-/** Only the job that was started last is shown. */
+/** The job that is shown. The others continue on the server. */
 let current = null;
+
+/** The jobs of this browser tab, so that a new one does not hide the results of those before. */
+const STORAGE_KEY = 'repackage-jobs';
+const MAX_JOBS = 20;
+const jobs = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? '[]');
+
+function renderJobs() {
+  $('job-row').hidden = jobs.length < 2;
+  $('job-select').replaceChildren(...jobs.map(job => new Option(job.label, job.id, false, job.id === current)));
+}
+
+function addJob(id, label) {
+  if (!jobs.some(job => job.id === id)) {
+    jobs.unshift({ id, label });
+    jobs.splice(MAX_JOBS);
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(jobs));
+  }
+}
+
+$('job-select').addEventListener('change', event => showJob(event.target.value));
 
 function showStatus(status, text = LABELS[status]) {
   $('build-status').textContent = text;
@@ -34,7 +59,7 @@ function showArtifacts(id, artifacts) {
   $('artifacts').replaceChildren(...artifacts.map(artifact => {
     const link = document.createElement('a');
     link.href = `/api/jobs/${id}/files/${artifact.file}`;
-    link.className = artifact.file.endsWith('.msi') ? 'installer' : '';
+    link.className = ['setup.msi', BUNDLE_FILE].includes(artifact.file) ? 'installer' : '';
     link.textContent = `Download ${artifact.downloadName} (${Math.ceil(artifact.size / 1024).toLocaleString('en')} KB)`;
     const item = document.createElement('li');
     item.append(link);
@@ -62,34 +87,34 @@ function upload(url, form, onProgress, signal) {
     });
     request.addEventListener('load', () => request.status === 200 ? resolve(request.response.id)
       : reject(new Error(request.status === 413 ? 'The files are too large for the server'
+        : request.status === 507 ? 'The server does not have enough disk space'
         : request.status === 500 ? 'The server could not store the files, its disk may be full'
           : `The server answered with status ${request.status}`)));
     request.addEventListener('error', () => reject(new Error('The connection to the server failed')));
     request.addEventListener('abort', () => reject(new Error('The upload was cancelled')));
-    signal?.addEventListener('abort', () => request.abort());
+    signal.addEventListener('abort', () => request.abort());
     request.send(form);
   });
 }
 
-const percent = progress => `${Math.floor(100 * progress)} %`;
-
 /** Uploads everything and returns when the job was created; the build itself continues in the background. */
-export async function startBuild(form) {
+export async function startJob(goal, name, form) {
   current = null;
   reset();
   showStatus('RUNNING', 'Uploading…');
   const showProgress = progress => {
     $('upload-progress').value = progress;
-    $('upload-percent').textContent = percent(progress);
+    $('upload-percent').textContent = `${Math.floor(100 * progress)} %`;
   };
   const controller = new AbortController();
   $('upload-cancel').onclick = () => controller.abort();
   showProgress(0);
   $('upload-row').hidden = false;
   try {
-    const id = await upload('/api/jobs', form, showProgress, controller.signal);
-    history.replaceState(null, '', `#job=${id}`);
-    showJob(id);
+    const id = await upload(GOALS[goal].url, form, showProgress, controller.signal);
+    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    addJob(id, `${time} – ${GOALS[goal].label} – ${name}`);
+    showJob(id, goal === 'BUNDLE');
   } catch (e) {
     showStatus('FAILED', e.message);
     throw e;
@@ -98,30 +123,16 @@ export async function startBuild(form) {
   }
 }
 
-/** Lets the server create the bundle and downloads it. */
-export async function downloadBundle(form, report) {
-  report('Uploading…');
-  const id = await upload('/api/bundles', form, progress => report(`Uploading… ${percent(progress)}`));
-  report('Creating the bundle…');
-  let state;
-  do {
-    await pause();
-    const response = await fetch(`/api/jobs/${id}`);
-    if (!response.ok) {
-      throw new Error(`The server answered with status ${response.status}`);
-    }
-    state = await response.json();
-  } while (!state.finished);
-  const bundle = state.artifacts.find(artifact => artifact.file === 'bundle.zip');
-  if (!bundle) {
-    throw new Error(state.lines.filter(line => line.stream === 'STDERR').map(line => line.text).join(' – '));
-  }
-  Object.assign(document.createElement('a'), { href: `/api/jobs/${id}/files/${bundle.file}`, download: '' }).click();
-  return bundle.downloadName;
-}
-
-export async function showJob(id) {
+/**
+ * Follows a job until it is finished.
+ *
+ * @param save starts the download of the bundle as soon as it is complete
+ */
+export async function showJob(id, save = false) {
   current = id;
+  addJob(id, `Job ${id.slice(0, 8)}`);
+  renderJobs();
+  history.replaceState(null, '', `#job=${id}`);
   reset();
   let next = 0;
   while (current === id) {
@@ -140,6 +151,10 @@ export async function showJob(id) {
       showStatus(state.status);
       showArtifacts(id, state.finished ? state.artifacts : []);
       if (state.finished) {
+        if (save && state.artifacts.some(artifact => artifact.file === BUNDLE_FILE)) {
+          const href = `/api/jobs/${id}/files/${BUNDLE_FILE}`;
+          Object.assign(document.createElement('a'), { href, download: '' }).click();
+        }
         return;
       }
     } catch {

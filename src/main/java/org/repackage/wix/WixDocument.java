@@ -25,9 +25,10 @@ public record WixDocument(
     /**
      * @param removeFolderId set if this component has to remove its directory on uninstall
      * @param registryRoot set if a registry value identifies the component; otherwise that is its file
+     * @param registryText the text to store in this registry value; it is a number without a meaning if not set
      */
-    public record Component(String id, String guid, String removeFolderId, String registryRoot, boolean createFolder,
-            File file, List<Shortcut> shortcuts, List<Variable> variables) {
+    public record Component(String id, String guid, String removeFolderId, String registryRoot, String registryText,
+            boolean createFolder, File file, List<Shortcut> shortcuts, List<Variable> variables) {
     }
 
     public record File(String id, String name, String source) {
@@ -46,12 +47,21 @@ public record WixDocument(
         return config.perMachine() ? "perMachine" : "perUser";
     }
 
+    /** Where the settings of the application itself belong. */
+    public String registryRoot() {
+        return config.perMachine() ? "HKLM" : "HKCU";
+    }
+
     public String systemVariables() {
         return config.perMachine() ? "yes" : "no";
     }
 
     public boolean wizard() {
         return config.dialogs().wizard();
+    }
+
+    public boolean directoryChoice() {
+        return config.dialogs().choosesDirectory();
     }
 
     public boolean license() {

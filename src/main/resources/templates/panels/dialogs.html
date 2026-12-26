@@ -5,6 +5,10 @@
     <label class="check"><input type="checkbox" id="wizard" checked> Guide the user with a setup wizard</label>
     <p class="hint">Without the wizard, Windows installs right away and only shows a progress bar.</p>
 
+    <span>Folder</span>
+    <label class="check"><input type="checkbox" id="directory-choice" data-field="dialogs.directoryChoice"> Let the user choose the installation folder</label>
+    <p class="hint">{#if !wixl || wixl.directoryDialog}The folder from the setup is the default. Upgrades keep the folder that the user selected.{#else}The installed <code>wixl</code> {wixl.version} does not have this dialog. Run <code>scripts/build-msitools.sh</code> to get a newer version. A bundle can be saved without it.{/if}</p>
+
     <label for="banner">Banner image</label>
     <div class="image-row" data-field="dialogs.banner">
       <div class="row">
@@ -39,6 +43,6 @@
 
     <label for="license-text">or license text</label>
     <textarea id="license-text" rows="12" class="mono"></textarea>
-    <p class="hint">With a license, the wizard starts with it and the user has to accept it.</p>
+    <p class="hint">With a license, the user has to accept it before the installation.</p>
   </div>
 </section>

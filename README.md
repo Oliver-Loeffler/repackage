@@ -9,6 +9,21 @@ generates a `main.wxs` in the format of the WiX Toolset 3 and builds it with `wi
 - Java 25
 - msitools: `dnf install msitools`, or `apt install wixl msitools`
 
+### Newer version of wixl
+
+The dialog in which the user chooses the installation folder needs a newer `wixl` than most distributions have. The
+msitools project does not publish binaries for Linux, so this script builds its current sources:
+
+```shell
+scripts/build-msitools.sh
+```
+
+It installs to `~/.local/share/repackage/msitools` and does not change the installed package. If the packages for the
+build are missing, it uses a container (podman or docker, on Fedora, Debian and Ubuntu). Repackage prefers this version
+as soon as it exists, no restart is necessary. Delete the directory to go back, and run the script again if `wixl` does
+not start any more after an upgrade of the distribution. The script builds a tested revision, `--ref master` builds the
+latest one. To use another directory, set `REPACKAGE_MSITOOLS_HOME` for the script and for Repackage.
+
 ## Run
 
 ```shell
@@ -32,8 +47,21 @@ for example `REPACKAGE_WORK_DIR`.
 *Save configuration* downloads the `main.wxs`. All settings are stored in a comment at its end, so *Open configuration*
 can read it again. The selected files are not part of it and have to be selected again.
 
-*Save bundle* downloads a ZIP with the `main.wxs`, all files that are selected at that time and a `README.txt` with the
-commands that build the MSI from it (or run `sh build.sh`). It also works if no ZIP file is selected.
+*Save bundle* runs in the background, too. The result is a ZIP with the `main.wxs`, all files that are selected at that
+time and a `README.txt` with the commands that build the MSI from it (or run `sh build.sh`). The browser downloads it as
+soon as it is complete. It also works if no ZIP file is selected.
+
+If there are several jobs, the tab *Build* has a list to switch between them.
+
+## Disk space
+
+Uploads and jobs are stored in `repackage.work-dir`, by default `/var/tmp/repackage`.
+
+- When a job ends, for whatever reason, its uploads and unpacked files are deleted. The result and the log stay for
+  `repackage.retention` (24 hours), but not longer than the application runs.
+- The start deletes everything that is left from a previous run, for example after a crash or power failure. It does not
+  do that while another instance uses the same directory; each one holds a lock on the file `lock` there.
+- New jobs are rejected if they would leave less than `repackage.min-free-space` (1 GB) on the disk.
 
 ## Good to know
 
@@ -41,8 +69,10 @@ commands that build the MSI from it (or run `sh build.sh`). It also works if no 
   installed one. Windows only compares the first three numbers of the version.
 - Packages are 64-bit by default. Select *32-bit (x86)* for an application that also has to run on a 32-bit Windows.
 - Per-user packages need no administrator.
+- If the user may choose the installation folder, the installer remembers it in the registry for upgrades and uninstalls.
+  It can also be set without the wizard: `msiexec /i setup.msi INSTALLDIR=D:\Example /qn`.
 - Files are limited to 2 GB (unpacked) and 65535 per installer, because `wixl` can only write a single cabinet.
 - The MSI is not signed. Use for example `osslsigncode` to do that.
 - `wixl` 0.106 inverts `Permanent` of environment variables, so they would stay after an uninstall. The application
   corrects that in the finished MSI. A bundle has the commands for that, too. If you only run `wixl` with a saved
-  `main.wxs`, this correction is missing.
+  `main.wxs`, this correction is missing. [MSITOOLS.md](MSITOOLS.md) describes this and other problems of `wixl`.

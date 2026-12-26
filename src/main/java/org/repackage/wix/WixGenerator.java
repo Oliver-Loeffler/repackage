@@ -157,7 +157,7 @@ public class WixGenerator {
             }
             Component first = result.getFirst();
             result.set(0, new Component(first.id(), first.guid(), "rm" + id, first.registryRoot(),
-                    first.createFolder(), first.file(), first.shortcuts(), first.variables()));
+                    first.registryText(), first.createFolder(), first.file(), first.shortcuts(), first.variables()));
             directories.add(new Directory(id, parentId, text(name), result));
         }
 
@@ -176,12 +176,18 @@ public class WixGenerator {
                 }
                 components.add(registryComponent("Environment", false, List.of(), variables));
             }
+            if (config.dialogs().choosesDirectory()) {
+                // An upgrade, a repair and an uninstall have to find the directory again.
+                Component location = registryComponent("InstallDir", false, List.of(), List.of());
+                components.add(new Component(location.id(), location.guid(), null, location.registryRoot(),
+                        "[INSTALLDIR]", false, null, List.of(), List.of()));
+            }
             return components;
         }
 
         private Component fileComponent(PayloadFile file) {
             String key = lower(file.path());
-            return new Component(id("cmp", key), guid("file:" + key), null, null, false,
+            return new Component(id("cmp", key), guid("file:" + key), null, null, null, false,
                     new File(id("fil", key), text(file.name()), text(PAYLOAD_DIRECTORY + "/" + file.path())),
                     List.of(), List.of());
         }
@@ -225,8 +231,8 @@ public class WixGenerator {
             // Things in the user profile and the start menu must be identified by a value in the user's part of the
             // registry, everything else belongs to the machine.
             boolean userValue = !config.perMachine() || !shortcuts.isEmpty();
-            return new Component("reg" + name, guid("registry:" + name), null, userValue ? "HKCU" : "HKLM", createFolder,
-                    null, shortcuts, variables);
+            return new Component("reg" + name, guid("registry:" + name), null, userValue ? "HKCU" : "HKLM", null,
+                    createFolder, null, shortcuts, variables);
         }
 
         private String directoryId(String path) {

@@ -27,6 +27,8 @@ final class ToolRunner {
         ProcessBuilder builder = new ProcessBuilder(command).directory(directory.toFile());
         // English messages, and file names in UTF-8.
         builder.environment().put("LC_ALL", "C.UTF-8");
+        // Temporary files of a tool that is killed are deleted together with those of the job.
+        builder.environment().put("TMPDIR", directory.toString());
         Process process;
         try {
             process = builder.start();

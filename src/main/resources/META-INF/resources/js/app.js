@@ -1,5 +1,5 @@
 import { readZip } from './zip.js';
-import { downloadBundle, showJob, startBuild } from './build.js';
+import { showJob, startJob } from './build.js';
 
 const $ = id => document.getElementById(id);
 
@@ -330,6 +330,7 @@ function renderDialogs() {
   Object.entries(DIALOG_FILES).forEach(([key, inputId]) => renderDialogFile(key, inputId));
   const wizard = $('wizard').checked;
   [...Object.values(DIALOG_FILES), 'license-text'].forEach(id => { $(id).disabled = !wizard; });
+  $('directory-choice').disabled = !wizard;
   $('license-text').disabled = !wizard || state.licenseFile !== null;
 }
 
@@ -374,6 +375,7 @@ function collect() {
     })),
     dialogs: {
       wizard: $('wizard').checked,
+      directoryChoice: $('directory-choice').checked,
       banner: upload(state.banner),
       background: upload(state.background),
       licenseText: $('license-text').value,
@@ -395,6 +397,7 @@ function apply(config) {
   state.shortcuts = config.shortcuts.map(({ iconUpload, ...shortcut }) => ({ ...shortcut, icon: missing(iconUpload) }));
   state.extras = config.extras.map(({ upload, ...item }) => ({ ...item, ...missing(upload) }));
   $('wizard').checked = config.dialogs.wizard;
+  $('directory-choice').checked = config.dialogs.directoryChoice === true;
   $('license-text').value = config.dialogs.licenseText;
   state.banner = missing(config.dialogs.banner);
   state.background = missing(config.dialogs.background);
@@ -467,10 +470,12 @@ $('open-file').addEventListener('change', async event => {
 });
 
 /**
- * Checks the settings and passes the configuration and all selected files to the action. A missing ZIP file is only a
- * problem if it is not optional.
+ * Checks the settings, uploads the configuration and all selected files, and starts a job with them.
+ *
+ * @param goal INSTALLER, or BUNDLE which does not need a ZIP file
  */
-async function submit(zipOptional, action) {
+async function submit(goal) {
+  const zipOptional = goal === 'BUNDLE';
   clearProblems();
   message('');
   $('submit').disabled = $('save-bundle').disabled = true;
@@ -479,7 +484,8 @@ async function submit(zipOptional, action) {
     if (!state.zip.file) {
       config.zip = { ...config.zip, entries: [] };
     }
-    const { problems } = await (await post(`/api/validate?zipOptional=${zipOptional && !state.zip.file}`, config)).json();
+    const size = [state.zip.file, ...uploads.values()].reduce((sum, file) => sum + (file?.size ?? 0), 0);
+    const { problems } = await (await post(`/api/validate?goal=${goal}&uploadSize=${size}`, config)).json();
     const missing = missingFiles().filter(problem => !zipOptional || problem.field !== 'zip');
     const all = [...missing, ...problems];
     if (all.length > 0) {
@@ -494,7 +500,8 @@ async function submit(zipOptional, action) {
       form.append('zip', state.zip.file);
     }
     uploads.forEach((file, key) => { if (file) form.append(key, file); });
-    await action(form);
+    selectTab('build');
+    await startJob(goal, `${config.name.trim()} ${config.version.trim()}`, form);
   } catch (e) {
     message(e.message, true);
   } finally {
@@ -502,15 +509,8 @@ async function submit(zipOptional, action) {
   }
 }
 
-$('submit').addEventListener('click', () => submit(false, form => {
-  selectTab('build');
-  return startBuild(form);
-}));
-
-$('save-bundle').addEventListener('click', () => submit(true, async form => {
-  const name = await downloadBundle(form, message);
-  message(`Saved as ${name}.${state.zip.file ? '' : ' It does not contain a ZIP file, because none is selected.'}`);
-}));
+$('submit').addEventListener('click', () => submit('INSTALLER'));
+$('save-bundle').addEventListener('click', () => submit('BUNDLE'));
 
 /* Messages */
 
@@ -539,6 +539,7 @@ document.addEventListener('input', event => {
 const FIELD_NAMES = {
   name: 'Name', version: 'Version', manufacturer: 'Manufacturer', upgradeCode: 'Installer UUID', scope: 'Install for',
   arch: 'Architecture', userLocation: 'Location', subdirectory: 'Subfolder', startMenuFolder: 'Start menu folder', zip: 'ZIP file',
+  server: 'Server',
 };
 const LIST_NAMES = { shortcuts: 'Start menu entry', environment: 'Environment variable', extras: 'Additional file', dialogs: 'Dialogs' };
 
@@ -551,9 +552,9 @@ function showProblems(problems) {
   $('problems-list').replaceChildren(...problems.map(problem => {
     const target = document.querySelector(`[data-field="${CSS.escape(problem.field)}"]`);
     const input = target?.matches('input, select') ? target : target?.querySelector('input');
-    if (target === input) {
-      target?.setAttribute('aria-invalid', 'true');
-    } else {
+    if (input && target === input) {
+      target.setAttribute('aria-invalid', 'true');
+    } else if (target) {
       target.dataset.invalid = 'true';
     }
     const button = Object.assign(document.createElement('button'), {

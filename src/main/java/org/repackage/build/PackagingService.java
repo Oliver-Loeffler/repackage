@@ -4,12 +4,11 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.nio.file.FileVisitResult;
+import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
-import java.nio.file.SimpleFileVisitor;
-import java.nio.file.attribute.BasicFileAttributes;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -19,10 +18,11 @@ import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
-import jakarta.annotation.PreDestroy;
 import jakarta.enterprise.context.ApplicationScoped;
+import jakarta.enterprise.event.Observes;
 
 import org.jboss.logging.Logger;
 import org.repackage.build.JobLog.Stream;
@@ -37,6 +37,7 @@ import org.repackage.config.Payload.Source;
 import org.repackage.config.Problem;
 import org.repackage.wix.WixGenerator;
 
+import io.quarkus.runtime.ShutdownEvent;
 import io.quarkus.scheduler.Scheduled;
 
 /** Builds the installers in the background. */
@@ -47,28 +48,57 @@ public class PackagingService {
     public static final String ZIP_KEY = "zip";
 
     private static final Logger LOG = Logger.getLogger(PackagingService.class);
+    private static final Duration SHUTDOWN_TIMEOUT = Duration.ofSeconds(5);
 
     private final PackagingConfig settings;
+    private final WorkDirectory workDirectory;
+    private final MsiTools tools;
     private final WixGenerator generator;
     private final BundleWriter bundleWriter;
     private final ExecutorService executor;
     private final Map<String, Job> jobs = new ConcurrentHashMap<>();
 
-    public PackagingService(PackagingConfig settings, WixGenerator generator, BundleWriter bundleWriter) {
+    public PackagingService(PackagingConfig settings, WorkDirectory workDirectory, MsiTools tools,
+            WixGenerator generator, BundleWriter bundleWriter) {
         this.bundleWriter = bundleWriter;
         this.settings = settings;
+        this.workDirectory = workDirectory;
+        this.tools = tools;
         this.generator = generator;
         this.executor = Executors.newFixedThreadPool(settings.maxConcurrentBuilds(),
                 Thread.ofPlatform().name("packaging-", 0).factory());
     }
 
-    @PreDestroy
-    void shutdown() {
+    /** Stops the running builds and waits until they have deleted their files. */
+    void shutdown(@Observes ShutdownEvent event) throws InterruptedException {
         executor.shutdownNow();
+        executor.awaitTermination(SHUTDOWN_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
     }
 
     public Optional<Job> job(String id) {
         return Optional.ofNullable(jobs.get(id));
+    }
+
+    /** Checks whether the goal can be reached with this configuration and the available tools. */
+    public List<Problem> validate(Job.Goal goal, InstallerConfig config, Payload payload, boolean hasZip) {
+        if (goal == Job.Goal.BUNDLE) {
+            // A bundle is useful without the ZIP file, too: its contents can be added to the directory later. It may also
+            // be built on another system, so the tools of this one do not matter.
+            return ConfigValidator.validate(config, payload, !hasZip);
+        }
+        List<Problem> problems = new ArrayList<>(ConfigValidator.validate(config, payload));
+        problems.addAll(tools.problems(config));
+        return problems;
+    }
+
+    /**
+     * Checks whether there is enough disk space for a job: for the uploads, the unpacked files, and an installer or bundle
+     * that is as large as these in the worst case.
+     *
+     * @return a message for the user if there is not
+     */
+    public Optional<String> spaceProblem(Payload payload, long uploadSize) {
+        return workDirectory.spaceProblem(uploadSize + 2 * payload.totalSize());
     }
 
     /**
@@ -77,18 +107,25 @@ public class PackagingService {
      * @param uploadedFiles the files by the keys that the configuration uses for them
      */
     public Job submit(Job.Goal goal, InstallerConfig config, Map<String, Path> uploadedFiles) throws IOException {
-        Job job = new Job(goal, config, settings.workDir().toAbsolutePath());
-        Map<String, Path> uploads = new HashMap<>();
-        Files.createDirectories(job.uploads());
-        for (var upload : uploadedFiles.entrySet()) {
-            Path target = job.uploads().resolve(Integer.toString(uploads.size()));
-            Files.move(upload.getValue(), target);
-            uploads.put(upload.getKey(), target);
+        Job job = new Job(goal, config, workDirectory.path());
+        try {
+            Map<String, Path> uploads = new HashMap<>();
+            Files.createDirectories(job.uploads());
+            for (var upload : uploadedFiles.entrySet()) {
+                Path target = job.uploads().resolve(Integer.toString(uploads.size()));
+                Files.move(upload.getValue(), target);
+                uploads.put(upload.getKey(), target);
+            }
+            job.log().info("Waiting for a free slot");
+            jobs.put(job.id(), job);
+            executor.execute(() -> run(job, uploads));
+            return job;
+        } catch (IOException | RuntimeException e) {
+            jobs.remove(job.id());
+            job.log().close();
+            workDirectory.delete(job.directory());
+            throw e;
         }
-        jobs.put(job.id(), job);
-        job.log().info("Waiting for a free slot");
-        executor.execute(() -> run(job, uploads));
-        return job;
     }
 
     private void run(Job job, Map<String, Path> uploads) {
@@ -97,25 +134,26 @@ public class PackagingService {
         try (JobLog log = job.log()) {
             try {
                 build(job, uploads);
-                log.info("Finished");
                 result = Job.Status.SUCCEEDED;
             } catch (PackagingException e) {
                 log.add(Stream.STDERR, e.getMessage());
             } catch (InterruptedException e) {
                 log.add(Stream.STDERR, "The application is shutting down");
-                Thread.currentThread().interrupt();
-            } catch (Exception e) {
+            } catch (Exception | Error e) {
+                // Also errors like OutOfMemoryError: they only affect this job, and the user has to see them.
                 LOG.errorf(e, "Job %s failed", job.id());
                 log.add(Stream.STDERR, "Unexpected error: " + e);
             }
-            if (result == Job.Status.FAILED) {
-                log.info("Packaging failed");
-            }
-            deleteRecursively(job.uploads());
-            deleteRecursively(job.sources());
-        } catch (IOException e) {
-            LOG.warnf(e, "Cannot clean up job %s", job.id());
+            log.info(result == Job.Status.SUCCEEDED ? "Finished" : "Packaging failed");
+        } catch (IOException | UncheckedIOException e) {
+            LOG.warnf(e, "Cannot write the log of job %s", job.id());
         } finally {
+            workDirectory.delete(job.uploads());
+            workDirectory.delete(job.sources());
+            if (result == Job.Status.FAILED) {
+                workDirectory.delete(job.msiFile());
+                workDirectory.delete(job.bundleFile());
+            }
             job.status(result);
         }
     }
@@ -132,12 +170,14 @@ public class PackagingService {
             // The front end only has a preview of the contents, the uploaded file is what counts.
             config = config.withZipEntries(zip == null ? List.of() : zip.items());
             payload = Payload.of(config);
-            // A bundle is useful without the ZIP file, too: its contents can be added to the directory later.
-            boolean zipOptional = job.goal() == Job.Goal.BUNDLE && zip == null;
-            List<Problem> problems = ConfigValidator.validate(config, payload, zipOptional);
+            List<Problem> problems = validate(job.goal(), config, payload, zip != null);
             if (!problems.isEmpty()) {
                 problems.forEach(problem -> log.add(Stream.STDERR, problem.field() + ": " + problem.message()));
                 throw new PackagingException("The configuration does not match the uploaded files");
+            }
+            Optional<String> spaceProblem = spaceProblem(payload, 0);
+            if (spaceProblem.isPresent()) {
+                throw new PackagingException("The server has " + spaceProblem.get());
             }
             log.info("Unpacking " + payload.files().size() + " files");
             unpack(payload, zip, uploads, payloadDirectory, log);
@@ -150,12 +190,16 @@ public class PackagingService {
         Files.copy(job.wxsFile(), job.sources().resolve("main.wxs"));
 
         if (job.goal() == Job.Goal.BUNDLE) {
+            if (!uploads.containsKey(ZIP_KEY)) {
+                log.info("No ZIP file was selected, so the bundle only contains the additional files");
+            }
             log.info("Creating the bundle");
             bundleWriter.write(job, config, options, uploads);
             return;
         }
+        tools.inspectWixl().ifPresent(wixl -> log.info("Building with wixl " + wixl.version()));
         String output = job.sources().relativize(job.msiFile()).toString();
-        for (List<String> command : BuildCommands.create(settings.wixl(), settings.msibuild(), config, options, output)) {
+        for (List<String> command : BuildCommands.create(tools.wixl(), tools.msibuild(), config, options, output)) {
             log.info("$ " + BuildCommands.toShell(command));
             runTool(job, line -> log.add(Stream.STDOUT, line), command);
         }
@@ -277,7 +321,7 @@ public class PackagingService {
     /** For some mistakes wixl only prints a warning and leaves the file out. */
     private void verifyFileCount(Job job, int expected) throws PackagingException, InterruptedException {
         List<String> lines = new ArrayList<>();
-        runTool(job, lines::add, List.of(settings.msiinfo(), "export", job.msiFile().toString(), "File"));
+        runTool(job, lines::add, List.of(tools.msiinfo(), "export", job.msiFile().toString(), "File"));
         // Three header lines: column names, column types, and the table with its keys.
         int actual = lines.size() - 3;
         if (actual != expected) {
@@ -296,46 +340,12 @@ public class PackagingService {
         }
     }
 
-    /** Deletes old jobs, including those of a previous run of the application. */
     @Scheduled(every = "1h")
     void deleteOldJobs() throws IOException {
-        Path workDirectory = settings.workDir();
-        if (!Files.isDirectory(workDirectory)) {
-            return;
-        }
-        Instant limit = Instant.now().minus(settings.retention());
-        try (var directories = Files.newDirectoryStream(workDirectory, Job.DIRECTORY_PREFIX + "*")) {
-            for (Path directory : directories) {
-                String id = directory.getFileName().toString().substring(Job.DIRECTORY_PREFIX.length());
-                Job job = jobs.get(id);
-                boolean active = job != null && !job.status().finished();
-                if (!active && Files.getLastModifiedTime(directory).toInstant().isBefore(limit)) {
-                    jobs.remove(id);
-                    deleteRecursively(directory);
-                }
-            }
-        }
-    }
-
-    private static void deleteRecursively(Path directory) throws IOException {
-        if (!Files.exists(directory)) {
-            return;
-        }
-        Files.walkFileTree(directory, new SimpleFileVisitor<>() {
-            @Override
-            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) throws IOException {
-                Files.delete(file);
-                return FileVisitResult.CONTINUE;
-            }
-
-            @Override
-            public FileVisitResult postVisitDirectory(Path dir, IOException e) throws IOException {
-                if (e != null) {
-                    throw e;
-                }
-                Files.delete(dir);
-                return FileVisitResult.CONTINUE;
-            }
+        workDirectory.deleteOlderThan(Instant.now().minus(settings.retention()), directory -> {
+            Job job = jobs.get(directory.substring(Job.DIRECTORY_PREFIX.length()));
+            return job != null && !job.status().finished();
         });
+        jobs.values().removeIf(job -> !Files.exists(job.directory()));
     }
 }

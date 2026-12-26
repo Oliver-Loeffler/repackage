@@ -5,12 +5,14 @@ import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.Consumes;
+import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
 import jakarta.ws.rs.NotFoundException;
 import jakarta.ws.rs.POST;
@@ -27,7 +29,6 @@ import org.repackage.build.Job;
 import org.repackage.build.Job.Artifact;
 import org.repackage.build.JobLog;
 import org.repackage.build.PackagingService;
-import org.repackage.config.ConfigValidator;
 import org.repackage.config.InstallerConfig;
 import org.repackage.config.Payload;
 import org.repackage.config.Problem;
@@ -64,12 +65,21 @@ public class ApiResource {
         this.json = json;
     }
 
-    /** Lets the front end find mistakes before it uploads anything. */
+    /**
+     * Lets the front end find mistakes before it uploads anything.
+     *
+     * @param uploadSize the size of all files that will be uploaded
+     */
     @POST
     @jakarta.ws.rs.Path("/validate")
     @Consumes(MediaType.APPLICATION_JSON)
-    public Problems validate(InstallerConfig config, @QueryParam("zipOptional") boolean zipOptional) {
-        return new Problems(ConfigValidator.validate(config, Payload.of(config), zipOptional));
+    public Problems validate(InstallerConfig config, @QueryParam("goal") @DefaultValue("INSTALLER") Job.Goal goal,
+            @QueryParam("uploadSize") long uploadSize) {
+        Payload payload = Payload.of(config);
+        List<Problem> problems = new ArrayList<>(
+                packaging.validate(goal, config, payload, !config.zip().entries().isEmpty()));
+        packaging.spaceProblem(payload, uploadSize).ifPresent(text -> problems.add(new Problem("server", text)));
+        return new Problems(problems);
     }
 
     /** The configuration as main.wxs. It can be saved at any time, so this accepts an incomplete configuration. */

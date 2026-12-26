@@ -36,7 +36,7 @@ public record InstallerConfig(
         shortcuts = copy(shortcuts);
         environment = copy(environment);
         extras = copy(extras);
-        dialogs = dialogs == null ? new Dialogs(false, null, null, "", null) : dialogs;
+        dialogs = dialogs == null ? new Dialogs(false, false, null, null, "", null) : dialogs;
         zip = zip == null ? new Zip("", false, List.of()) : zip;
     }
 
@@ -98,15 +98,21 @@ public record InstallerConfig(
 
     /**
      * @param wizard whether the MSI shows dialogs at all; without them Windows only shows a progress bar
+     * @param directoryChoice whether the user can change the installation directory in the wizard
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Dialogs(boolean wizard, Upload banner, Upload background, String licenseText, Upload licenseFile) {
+    public record Dialogs(boolean wizard, boolean directoryChoice, Upload banner, Upload background, String licenseText,
+            Upload licenseFile) {
         public Dialogs {
             licenseText = licenseText == null ? "" : licenseText;
         }
 
         public boolean hasLicense() {
             return wizard && (licenseFile != null || !licenseText.isBlank());
+        }
+
+        public boolean choosesDirectory() {
+            return wizard && directoryChoice;
         }
     }
 

@@ -67,6 +67,16 @@
     </dependencies>
 
     <build>
+        <resources>
+            <resource>
+                <directory>src/main/resources</directory>
+            </resource>
+            <!-- A bundle contains the script to build msitools, if its installer needs a newer version. -->
+            <resource>
+                <directory>scripts</directory>
+                <targetPath>scripts</targetPath>
+            </resource>
+        </resources>
         <plugins>
             <plugin>
                 <groupId>${quarkus.platform.group-id}</groupId>

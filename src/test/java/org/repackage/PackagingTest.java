@@ -3,6 +3,7 @@ package org.repackage;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
@@ -19,6 +20,7 @@ import java.nio.file.Path;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
@@ -33,19 +35,37 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.repackage.build.MsiTools;
+import org.repackage.build.PackagingConfig;
 import org.repackage.config.InstallerConfig;
 import org.repackage.config.InstallerConfig.*;
 
 import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.QuarkusTestProfile;
+import io.quarkus.test.junit.TestProfile;
 import io.restassured.path.json.JsonPath;
 import tools.jackson.databind.json.JsonMapper;
 
 /** Runs the whole application with the real wixl. The tests that need it are skipped if it is not installed. */
 @QuarkusTest
+@TestProfile(PackagingTest.SystemTools.class)
 class PackagingTest {
+
+    public static class SystemTools implements QuarkusTestProfile {
+        @Override
+        public Map<String, String> getConfigOverrides() {
+            return Map.of("repackage.msitools-home", "target/no-msitools");
+        }
+    }
 
     @Inject
     JsonMapper json;
+
+    @Inject
+    PackagingConfig settings;
+
+    @Inject
+    MsiTools tools;
 
     @TempDir
     Path directory;
@@ -59,7 +79,7 @@ class PackagingTest {
     void savedConfigurationCanBeOpenedAgain() throws Exception {
         InstallerConfig config = config(Scope.PER_USER, List.of(),
                 List.of(new EnvironmentVariable("OPTS", "--a -->\"<&$x", EnvironmentMode.SET)), List.of(),
-                new Dialogs(true, null, null, "Line 1\nLine --- 2", null), TestConfigs.zip(true, "app/a.txt"));
+                new Dialogs(true, false, null, null, "Line 1\nLine --- 2", null), TestConfigs.zip(true, "app/a.txt"));
 
         String wxs = given().contentType("application/json").body(json.writeValueAsString(config)).post("/api/wxs")
                 .then().statusCode(200).header("Content-Disposition", containsString("main.wxs")).extract().asString();
@@ -90,7 +110,7 @@ class PackagingTest {
                         new EnvironmentVariable("PATH", "[INSTALLDIR]bin", EnvironmentMode.APPEND)),
                 List.of(new ExtraItem("conf/app.properties", false, 3, new Upload("extra", "x.properties")),
                         new ExtraItem("logs", true, 0, null)),
-                new Dialogs(true, new Upload("banner", "b.png"), null, "My license", null), null);
+                new Dialogs(true, false, new Upload("banner", "b.png"), null, "My license", null), null);
 
         JsonPath job = build(config, Map.of(
                 "zip", zip(Map.of("app-1/bin/app.exe", "exe", "app-1/conf/app.properties", "old",
@@ -102,7 +122,7 @@ class PackagingTest {
         assertEquals("SUCCEEDED", job.getString("status"), () -> job.getString("lines.text"));
         Path msi = download(job, "setup.msi");
         assertEquals(List.of("A$B.class", "Grüße.txt", "Help.url", "app.exe", "app.properties"),
-                table(msi, "File").stream().map(row -> row[2]).sorted().toList());
+                fileNames(msi));
         Map<String, String> variables = table(msi, "Environment").stream()
                 .collect(Collectors.toMap(row -> row[1], row -> row[2]));
         assertEquals(Map.of("=-APP_HOME", "[INSTALLDIR]", "=-PATH", "[~];[INSTALLDIR]bin"), variables);
@@ -112,6 +132,7 @@ class PackagingTest {
         assertTrue(run("msiinfo", "suminfo", msi.toString()).contains("Template: x64;1033"));
         assertTrue(table(msi, "Component").stream().allMatch(row -> (Integer.parseInt(row[3]) & 256) != 0), "64-bit");
         assertTrue(table(msi, "Control").stream().anyMatch(row -> String.join(" ", row).contains("My license")));
+        assertButtonsWork(msi);
         assertTrue(Files.size(download(job, "build.log")) > 0);
         assertTrue(Files.readString(download(job, "main.wxs")).contains("LocalAppDataFolder"));
     }
@@ -121,7 +142,7 @@ class PackagingTest {
         assumeWixl();
         InstallerConfig config = config(Scope.PER_MACHINE, List.of(),
                 List.of(new EnvironmentVariable("APP_HOME", "[INSTALLDIR]", EnvironmentMode.SET)), List.of(),
-                new Dialogs(true, null, null, "", null), null);
+                new Dialogs(true, false, null, null, "", null), null);
 
         JsonPath job = build(config, Map.of("zip", zip(Map.of("a.txt", "a"))), true);
 
@@ -135,6 +156,7 @@ class PackagingTest {
         assertEquals("=-*APP_HOME", table(msi, "Environment").getFirst()[1]);
         assertTrue(run("msiinfo", "suminfo", msi.toString()).contains("Template: x64;1033"));
         assertFalse(table(msi, "Dialog").stream().anyMatch(row -> row[0].equals("WelcomeEulaDlg")));
+        assertButtonsWork(msi);
     }
 
     @ParameterizedTest
@@ -161,7 +183,7 @@ class PackagingTest {
                         new Shortcut("Help", ShortcutType.URL, "https://example.org/", "", "", "", null)),
                 List.of(new EnvironmentVariable("APP_HOME", "[INSTALLDIR]", EnvironmentMode.SET)),
                 List.of(new ExtraItem("cönf/ä.txt", false, 3, new Upload("extra", "x.txt"))),
-                new Dialogs(true, new Upload("banner", "b n.png"), new Upload("background", "bg.png"), "",
+                new Dialogs(true, false, new Upload("banner", "b n.png"), new Upload("background", "bg.png"), "",
                         new Upload("license", "l.txt")),
                 null);
         byte[] license = "My license".getBytes(StandardCharsets.UTF_8);
@@ -188,7 +210,7 @@ class PackagingTest {
         run("sh", bundle.resolve("build.sh").toString());
         Path msi = bundle.resolve("setup.msi");
         assertEquals(List.of("A$B.class", "Help.url", "app.exe", "ä.txt"),
-                table(msi, "File").stream().map(row -> row[2]).sorted().toList());
+                fileNames(msi));
         assertEquals("=-*APP_HOME", table(msi, "Environment").getFirst()[1]);
         assertTrue(table(msi, "Control").stream().anyMatch(row -> String.join(" ", row).contains("My license")));
     }
@@ -200,14 +222,38 @@ class PackagingTest {
                 List.of(new Shortcut("App", ShortcutType.FILE, "bin/app.exe", "", "", "app.ico", null)), List.of(),
                 List.of(), null, null);
 
-        Path bundle = unpackBundle(run("/api/bundles", config, Map.of(), false));
+        JsonPath job = run("/api/bundles", config, Map.of(), false);
+        Path bundle = unpackBundle(job);
 
+        assertEquals(List.of("bundle.zip", "build.log", "main.wxs"), job.getList("artifacts.file"));
+        assertTrue(job.getString("lines.text").contains("No ZIP file was selected"));
         assertTrue(Files.readString(bundle.resolve("README.txt")).contains("No ZIP file was selected"));
         run("sh", bundle.resolve("build.sh").toString());
         assertTrue(Files.exists(bundle.resolve("setup.msi")));
     }
 
-    private Path unpackBundle(JsonPath job) throws Exception {
+    @Test
+    void directoryChoiceNeedsTheDialog() throws Exception {
+        assumeWixl();
+        InstallerConfig config = config(Scope.PER_USER, List.of(), List.of(), List.of(),
+                new Dialogs(true, true, null, null, "", null), TestConfigs.zip(false, "a.txt"));
+        boolean supported = tools.inspectWixl().orElseThrow().directoryDialog();
+
+        List<String> fields = given().contentType("application/json").body(json.writeValueAsString(config))
+                .post("/api/validate").then().statusCode(200).extract().path("problems.field");
+        JsonPath job = build(config, Map.of("zip", zip(Map.of("a.txt", "a"))), false);
+
+        assertEquals(supported ? List.of() : List.of("dialogs.directoryChoice"), fields);
+        assertEquals(supported ? "SUCCEEDED" : "FAILED", job.getString("status"));
+        // The bundle may be built somewhere else.
+        given().contentType("application/json").body(json.writeValueAsString(config))
+                .post("/api/validate?goal=BUNDLE").then().statusCode(200).body("problems.size()", is(0));
+        Path bundle = unpackBundle(run("/api/bundles", config, Map.of("zip", zip(Map.of("a.txt", "a"))), false));
+        assertTrue(Files.isExecutable(bundle.resolve("build-msitools.sh")));
+        assertTrue(Files.readString(bundle.resolve("README.txt")).contains("sh build-msitools.sh"));
+    }
+
+    protected Path unpackBundle(JsonPath job) throws Exception {
         assertEquals("SUCCEEDED", job.getString("status"), () -> job.getString("lines.text"));
         // Not with Java, because unzip is what users have, and it is less tolerant with the encoding of names.
         run("unzip", "-q", download(job, "bundle.zip").toString(), "-d", directory.toString());
@@ -244,16 +290,30 @@ class PackagingTest {
         assertTrue(job.getString("lines.text").contains("Unpacking 1500 files"));
     }
 
-    private static void assumeWixl() {
+    /** An enabled button without an event does nothing when it is clicked, see MSITOOLS.md. */
+    protected void assertButtonsWork(Path msi) throws Exception {
+        Set<String> withEvent = table(msi, "ControlEvent").stream().map(row -> row[0] + "." + row[1])
+                .collect(Collectors.toSet());
+        Set<String> enabledLater = table(msi, "ControlCondition").stream().filter(row -> row[2].equals("Enable"))
+                .map(row -> row[0] + "." + row[1]).collect(Collectors.toSet());
+        List<String> buttons = table(msi, "Control").stream().filter(row -> row[2].equals("PushButton"))
+                .filter(row -> !row[7].isEmpty() && (Integer.parseInt(row[7]) & 2) != 0
+                        || enabledLater.contains(row[0] + "." + row[1]))
+                .map(row -> row[0] + "." + row[1]).toList();
+        assertFalse(buttons.isEmpty());
+        assertEquals(List.of(), buttons.stream().filter(button -> !withEvent.contains(button)).toList());
+    }
+
+    protected static void assumeWixl() {
         assumeTrue(Files.isExecutable(Path.of("/usr/bin/wixl")), "wixl is not installed");
         assumeTrue(Files.isExecutable(Path.of("/usr/bin/unzip")), "unzip is not installed");
     }
 
-    private JsonPath build(InstallerConfig config, Map<String, byte[]> files, boolean stripRoot) throws Exception {
+    protected JsonPath build(InstallerConfig config, Map<String, byte[]> files, boolean stripRoot) throws Exception {
         return run("/api/jobs", config, files, stripRoot);
     }
 
-    private JsonPath run(String url, InstallerConfig config, Map<String, byte[]> files, boolean stripRoot)
+    protected JsonPath run(String url, InstallerConfig config, Map<String, byte[]> files, boolean stripRoot)
             throws Exception {
         InstallerConfig complete = new InstallerConfig(config.name(), config.manufacturer(), config.version(),
                 config.upgradeCode(), config.scope(), config.arch(), config.userLocation(), config.subdirectory(),
@@ -275,25 +335,33 @@ class PackagingTest {
         throw new AssertionError("The build does not finish");
     }
 
-    private Path download(JsonPath job, String file) throws IOException {
+    protected Path download(JsonPath job, String file) throws IOException {
         byte[] content = given().get("/api/jobs/" + job.getString("id") + "/files/" + file).then().statusCode(200)
                 .extract().asByteArray();
         return Files.write(directory.resolve(file), content);
     }
 
-    private static List<String[]> table(Path msi, String name) throws Exception {
+    /** Newer versions of wixl also write short names: abcdefgh.txt|long name.txt */
+    private List<String> fileNames(Path msi) throws Exception {
+        return table(msi, "File").stream().map(row -> row[2].substring(row[2].indexOf('|') + 1)).sorted().toList();
+    }
+
+    protected List<String[]> table(Path msi, String name) throws Exception {
         return run("msiinfo", "export", msi.toString(), name).lines().skip(3).map(line -> line.split("\t", -1))
                 .toList();
     }
 
-    private static String run(String... command) throws Exception {
-        Process process = new ProcessBuilder(command).start();
+    protected String run(String... command) throws Exception {
+        ProcessBuilder builder = new ProcessBuilder(command);
+        // For the script of the bundle, so that it uses the same tools.
+        builder.environment().put("REPACKAGE_MSITOOLS_HOME", settings.msitoolsHome().toAbsolutePath().toString());
+        Process process = builder.start();
         String output = new String(process.getInputStream().readAllBytes(), StandardCharsets.UTF_8);
         assertEquals(0, process.waitFor());
         return output;
     }
 
-    private static byte[] zip(Map<String, String> files) throws IOException {
+    protected static byte[] zip(Map<String, String> files) throws IOException {
         ByteArrayOutputStream result = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(result)) {
             for (var file : files.entrySet()) {

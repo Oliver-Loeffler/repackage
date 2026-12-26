@@ -2,6 +2,8 @@
 # Builds {output} from main.wxs. Needs msitools, see README.txt.
 set -e
 cd "$(dirname "$0")"
+# A build of the upstream sources has precedence over the installed msitools.
+PATH="$\{REPACKAGE_MSITOOLS_HOME:-$HOME/.local/share/repackage/msitools}/bin:$PATH"
 {#for command in commands}
 {command}
 {/for}

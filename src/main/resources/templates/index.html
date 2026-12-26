@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="darcula">
+<html lang="en" data-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -21,7 +21,11 @@
     <label class="check" id="strip-root-row" hidden>
       <input type="checkbox" id="strip-root"> Leave out the top-level folder <code id="strip-root-name"></code>
     </label>
-    <button type="button" id="theme-toggle" class="push-right">Switch theme</button>
+    <label class="switch push-right" title="Dark mode">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5L13 13M3 13l1.5-1.5M11.5 4.5L13 3"/></svg>
+      <input type="checkbox" role="switch" id="dark-mode" aria-label="Dark mode" autocomplete="off">
+      <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7z"/></svg>
+    </label>
   </header>
 
   {#if missingTools}
@@ -37,7 +41,7 @@
 
   <section id="problems" class="banner error" role="alert" hidden>
     <button type="button" id="problems-close" class="icon-button" aria-label="Close">×</button>
-    <strong>These settings have to be corrected first:</strong>
+    <strong>This has to be corrected first:</strong>
     <ul id="problems-list"></ul>
   </section>
 

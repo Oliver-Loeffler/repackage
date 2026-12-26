@@ -11,6 +11,15 @@ wixl and msibuild from msitools (https://gitlab.gnome.org/GNOME/msitools):
 
   Fedora:          dnf install msitools
   Debian, Ubuntu:  apt install wixl msitools
+{#if directoryChoice}
+
+This installer lets the user choose the installation folder. That needs a newer
+wixl than most distributions have (0.106 is too old). If wixl fails to open
+WixUI_InstallDir.wxs or InstallDirDlg.wxs, build the current version first. This
+does not change the installed one:
+
+  sh build-msitools.sh
+{/if}
 
 Build
 -----
@@ -20,6 +29,9 @@ Run this in the directory with this file:
 
 or enter the commands yourself:
 
+{#if directoryChoice}
+  PATH="$HOME/.local/share/repackage/msitools/bin:$PATH"
+{/if}
 {#for command in commands}
   {command}
 {/for}
