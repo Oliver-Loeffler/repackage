@@ -1,0 +1,14 @@
+<section class="panel" aria-labelledby="build-title">
+  <h2 id="build-title">Build <span id="build-status" class="hint" role="status">Nothing has been built yet</span></h2>
+  <div class="panel-body build-body">
+    <div id="upload-row" class="row" hidden>
+      <label for="upload-progress">Upload</label>
+      <progress id="upload-progress" class="grow" max="1" value="0"></progress>
+      <span id="upload-percent"></span>
+      <button type="button" id="upload-cancel">Cancel</button>
+    </div>
+    <ul id="artifacts" class="artifacts" aria-label="Downloads" hidden></ul>
+    <div id="console" class="console mono" role="log" aria-label="Output of the build" tabindex="0"></div>
+    <p class="hint legend"><span class="line-info">Repackage</span> <span class="line-stdout">stdout</span> <span class="line-stderr">stderr</span></p>
+  </div>
+</section>

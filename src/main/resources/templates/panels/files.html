@@ -1,0 +1,26 @@
+<section class="panel" id="panel-files" aria-labelledby="files-title">
+  <h2 id="files-title">Additional files
+    <span class="push-right row">
+      <label class="button">Add files…<input type="file" id="add-files" class="visually-hidden" multiple></label>
+      <label class="button">Add folder…<input type="file" id="add-folder" class="visually-hidden" webkitdirectory></label>
+      <button type="button" id="add-directory">New empty folder</button>
+    </span>
+  </h2>
+  <div class="panel-body">
+    <table id="extras" class="grid" hidden>
+      <thead><tr><th>Path in the installation folder</th><th class="w-source">Source</th><th class="w-status">Effect</th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="hint">Change the path to put a file into a subfolder, for example <code>conf/app.properties</code>. A file with the same path as one in the ZIP replaces it.</p>
+  </div>
+</section>
+
+<template id="extra-row">
+  <tr>
+    <td><input data-key="path" class="mono" aria-label="Path in the installation folder" spellcheck="false"></td>
+    <td><span data-role="source"></span>
+      <label class="button" data-role="reselect" hidden>Select again…<input type="file" class="visually-hidden" data-action="reselect"></label></td>
+    <td data-role="status"></td>
+    <td><button type="button" class="icon-button" data-action="remove" aria-label="Remove file" title="Remove">×</button></td>
+  </tr>
+</template>

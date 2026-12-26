@@ -1,0 +1,8 @@
+#!/bin/sh
+# Builds {output} from main.wxs. Needs msitools, see README.txt.
+set -e
+cd "$(dirname "$0")"
+{#for command in commands}
+{command}
+{/for}
+echo "Created {output}"

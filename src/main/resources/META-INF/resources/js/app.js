@@ -1,0 +1,620 @@
+import { readZip } from './zip.js';
+import { downloadBundle, showJob, startBuild } from './build.js';
+
+const $ = id => document.getElementById(id);
+
+const TEXT_FIELDS = ['name', 'version', 'manufacturer', 'upgradeCode', 'subdirectory', 'startMenuFolder', 'arch', 'userLocation'];
+const PROGRAMS = /\.(exe|bat|cmd|com|msc|ps1|jar|vbs)$/i;
+const DOCUMENTS = /\.(chm|pdf|html?|txt|md|rtf|docx?)$/i;
+
+/**
+ * The parts of the configuration that are not plain input fields. Selected files are File objects in here; a "fileName"
+ * without a "file" comes from an opened configuration, and the user has to select that file again.
+ */
+const state = {
+  zip: { file: null, fileName: '', entries: [] },
+  shortcuts: [],
+  environment: [],
+  extras: [],
+  banner: null,
+  background: null,
+  licenseFile: null,
+};
+
+/* Paths */
+
+const segments = path => path.split(/[/\\]+/).filter(s => s && s !== '.');
+const normalize = path => segments(path).join('/');
+const isDirectory = path => /[/\\]$/.test(path);
+
+/** Same as Payload.commonRoot in the back end. */
+function commonRoot() {
+  let root = null;
+  for (const { path } of state.zip.entries) {
+    const parts = segments(path);
+    if (parts.length === 0) {
+      continue;
+    }
+    if ((parts.length === 1 && !isDirectory(path)) || (root !== null && root !== parts[0])) {
+      return null;
+    }
+    root = parts[0];
+  }
+  return root;
+}
+
+/** The files of the ZIP by lower case path, as they are installed. */
+function zipFiles() {
+  const skip = $('strip-root').checked && commonRoot() !== null ? 1 : 0;
+  const files = new Map();
+  for (const { path } of state.zip.entries) {
+    if (!isDirectory(path)) {
+      const installed = segments(path).slice(skip).join('/');
+      files.set(installed.toLowerCase(), installed);
+    }
+  }
+  return files;
+}
+
+function formatSize(bytes) {
+  const units = ['bytes', 'KB', 'MB', 'GB'];
+  let unit = 0;
+  while (bytes >= 1024 && unit < units.length - 1) {
+    bytes /= 1024;
+    unit++;
+  }
+  return `${bytes.toLocaleString('en', { maximumFractionDigits: unit === 0 ? 0 : 1 })} ${units[unit]}`;
+}
+
+/* ZIP file */
+
+function renderZip() {
+  const { file, fileName, entries } = state.zip;
+  const files = entries.filter(e => !isDirectory(e.path));
+  const summary = `${files.length} files, ${formatSize(files.reduce((sum, e) => sum + e.size, 0))} unpacked`;
+  $('zip-summary').textContent = file ? summary
+    : fileName ? `Select ${fileName} again (${summary})` : 'No file selected';
+  const root = commonRoot();
+  $('strip-root-row').hidden = root === null;
+  $('strip-root-name').textContent = root ?? '';
+  renderSuggestions();
+  renderExtraStates();
+}
+
+function renderSuggestions() {
+  const paths = new Map(zipFiles());
+  state.extras.filter(e => !e.directory).forEach(e => paths.set(normalize(e.path).toLowerCase(), normalize(e.path)));
+  const rank = path => PROGRAMS.test(path) ? 0 : DOCUMENTS.test(path) ? 1 : 2;
+  const sorted = [...paths.values()].sort((a, b) => rank(a) - rank(b) || a.localeCompare(b));
+  const options = list => list.slice(0, 2000).map(path => new Option('', path));
+  $('package-files').replaceChildren(...options(sorted));
+  $('package-icons').replaceChildren(...options(sorted.filter(path => /\.ico$/i.test(path))));
+}
+
+$('zip-file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  if (!file) {
+    return;
+  }
+  try {
+    const entries = await readZip(file);
+    // Keep the choice of an opened configuration, otherwise leave out a folder that is around everything.
+    const reopened = !state.zip.file && state.zip.fileName;
+    state.zip = { file, fileName: file.name, entries };
+    if (!reopened) {
+      $('strip-root').checked = commonRoot() !== null;
+    }
+    message('');
+  } catch (e) {
+    state.zip = { file: null, fileName: '', entries: [] };
+    event.target.value = '';
+    message(`${file.name}: ${e.message}`, true);
+  }
+  renderZip();
+});
+
+$('strip-root').addEventListener('change', renderZip);
+
+/* Application */
+
+const scope = () => document.querySelector('input[name=scope]:checked').value;
+
+function renderLocation() {
+  document.querySelectorAll('[data-scope]').forEach(e => { e.hidden = e.dataset.scope !== scope(); });
+  const base = scope() === 'PER_MACHINE'
+    ? ($('arch').value === 'X64' ? 'C:\\Program Files' : 'C:\\Program Files (x86)')
+    : ($('userLocation').value === 'LOCAL' ? '%LOCALAPPDATA%' : '%APPDATA%');
+  const name = $('name').value.trim() || '…';
+  $('location-preview').textContent = [base, ...segments($('subdirectory').value.trim() || name)].join('\\') + '\\';
+  $('subdirectory').placeholder = $('startMenuFolder').placeholder = $('name').value.trim() || 'Name of the application';
+}
+
+$('panel-application').addEventListener('input', renderLocation);
+
+function randomUuid() {
+  // crypto.randomUUID only exists for https and localhost.
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  bytes[6] = bytes[6] & 0x0f | 0x40;
+  bytes[8] = bytes[8] & 0x3f | 0x80;
+  const hex = Array.from(bytes, b => b.toString(16).padStart(2, '0')).join('').toUpperCase();
+  return [hex.slice(0, 8), hex.slice(8, 12), hex.slice(12, 16), hex.slice(16, 20), hex.slice(20)].join('-');
+}
+
+$('new-uuid').addEventListener('click', () => { $('upgradeCode').value = randomUuid(); });
+
+/* Lists: start menu, environment variables, additional files */
+
+/** Connects the inputs with a data-key to the properties of the item. */
+function bind(element, item, field) {
+  element.querySelectorAll('[data-key]').forEach(input => {
+    input.dataset.field = `${field}.${input.dataset.key}`;
+    input.value = item[input.dataset.key] ?? '';
+    input.addEventListener('input', () => { item[input.dataset.key] = input.value; });
+  });
+}
+
+function clone(templateId) {
+  return $(templateId).content.firstElementChild.cloneNode(true);
+}
+
+function removeButton(element, list, item, render) {
+  element.querySelector('[data-action=remove]').addEventListener('click', () => {
+    list.splice(list.indexOf(item), 1);
+    clearProblems();
+    render();
+  });
+}
+
+function renderVariables() {
+  $('variables').hidden = state.environment.length === 0;
+  $('variables').tBodies[0].replaceChildren(...state.environment.map((item, i) => {
+    const row = clone('variable-row');
+    bind(row, item, `environment[${i}]`);
+    removeButton(row, state.environment, item, renderVariables);
+    row.querySelector('[data-action=install-dir]').addEventListener('click', () => {
+      const input = row.querySelector('[data-key=value]');
+      input.setRangeText('[INSTALLDIR]', input.selectionStart, input.selectionEnd, 'end');
+      item.value = input.value;
+      input.focus();
+    });
+    return row;
+  }));
+}
+
+$('add-variable').addEventListener('click', () => {
+  state.environment.push({ name: '', value: '', mode: 'SET' });
+  renderVariables();
+  $('variables').tBodies[0].lastElementChild.querySelector('input').focus();
+});
+
+function renderShortcuts() {
+  $('shortcuts-empty').hidden = state.shortcuts.length > 0;
+  $('shortcuts').replaceChildren(...state.shortcuts.map((item, i) => {
+    const card = clone('shortcut-card');
+    const url = item.type === 'URL';
+    card.querySelector('[data-role=title]').textContent = url ? 'Web link' : 'Program or document';
+    card.querySelector('[data-role=target-label]').textContent = url ? 'Address' : 'File';
+    card.querySelectorAll('[data-type]').forEach(e => { e.hidden = e.dataset.type !== item.type; });
+    bind(card, item, `shortcuts[${i}]`);
+    // Labels need the id of their input to be connected with it.
+    card.querySelectorAll('[data-key]').forEach(input => {
+      input.id = `shortcut-${i}-${input.dataset.key}`;
+      const label = (input.closest('.row') ?? input).previousElementSibling;
+      label.htmlFor = input.id;
+    });
+
+    const target = card.querySelector('[data-key=target]');
+    target.placeholder = url ? 'https://example.org/help' : 'Select or type a file of the package';
+    if (!url) {
+      target.setAttribute('list', 'package-files');
+      target.addEventListener('change', () => {
+        const name = card.querySelector('[data-key=name]');
+        if (!name.value && target.value) {
+          name.value = item.name = segments(target.value).pop().replace(/\.[^.]+$/, '');
+        }
+      });
+    }
+
+    const icon = card.querySelector('[data-key=iconPath]');
+    const showIcon = () => {
+      const upload = item.icon;
+      icon.readOnly = upload !== null;
+      icon.value = upload ? (upload.file ? `Upload: ${upload.fileName}` : `Select ${upload.fileName} again`) : item.iconPath;
+      icon.placeholder = url ? 'Default icon, or an .ico file of the package' : 'Icon of the file, or an .ico file of the package';
+    };
+    showIcon();
+    card.querySelector('[data-action=icon]').addEventListener('change', event => {
+      const file = event.target.files[0];
+      if (file) {
+        item.icon = { file, fileName: file.name };
+        showIcon();
+      }
+    });
+    card.querySelector('[data-action=clear-icon]').addEventListener('click', () => {
+      item.icon = null;
+      item.iconPath = '';
+      showIcon();
+    });
+    removeButton(card, state.shortcuts, item, renderShortcuts);
+    return card;
+  }));
+}
+
+function addShortcut(type) {
+  state.shortcuts.push({ type, name: '', target: '', arguments: '', description: '', iconPath: '', icon: null });
+  renderShortcuts();
+  $('shortcuts').lastElementChild.querySelector('[data-key=target]').focus();
+}
+
+$('add-program').addEventListener('click', () => addShortcut('FILE'));
+$('add-link').addEventListener('click', () => addShortcut('URL'));
+
+function renderExtras() {
+  $('extras').hidden = state.extras.length === 0;
+  $('extras').tBodies[0].replaceChildren(...state.extras.map((item, i) => {
+    const row = clone('extra-row');
+    bind(row, item, `extras[${i}]`);
+    row.querySelector('[data-key=path]').addEventListener('input', renderExtraStates);
+    row.querySelector('[data-key=path]').addEventListener('change', renderSuggestions);
+    const source = row.querySelector('[data-role=source]');
+    const missing = !item.directory && !item.file;
+    source.textContent = item.directory ? 'Empty folder' : missing ? '' : `${item.fileName} (${formatSize(item.size)})`;
+    source.title = item.fileName ?? '';
+    const reselect = row.querySelector('[data-role=reselect]');
+    reselect.hidden = !missing;
+    reselect.title = `Select ${item.fileName} again`;
+    row.querySelector('[data-action=reselect]').addEventListener('change', event => {
+      const file = event.target.files[0];
+      if (file) {
+        Object.assign(item, { file, fileName: file.name, size: file.size });
+        renderExtras();
+      }
+    });
+    removeButton(row, state.extras, item, renderExtras);
+    return row;
+  }));
+  renderExtraStates();
+  renderSuggestions();
+}
+
+function renderExtraStates() {
+  const files = zipFiles();
+  [...$('extras').tBodies[0].rows].forEach((row, i) => {
+    const item = state.extras[i];
+    const replaces = !item.directory && files.has(normalize(item.path).toLowerCase());
+    row.querySelector('[data-role=status]').textContent = replaces ? 'Replaces' : 'Adds';
+  });
+}
+
+function addFiles(event) {
+  for (const file of event.target.files) {
+    const path = file.webkitRelativePath || file.name;
+    state.extras.push({ path, directory: false, size: file.size, fileName: file.name, file });
+  }
+  event.target.value = '';
+  renderExtras();
+}
+
+$('add-files').addEventListener('change', addFiles);
+$('add-folder').addEventListener('change', addFiles);
+$('add-directory').addEventListener('click', () => {
+  state.extras.push({ path: '', directory: true, size: 0 });
+  renderExtras();
+  $('extras').tBodies[0].lastElementChild.querySelector('input').focus();
+});
+
+/* Dialogs */
+
+function renderDialogFile(key, inputId) {
+  const upload = state[key];
+  $(`${inputId}-clear`).hidden = !upload;
+  $(`${inputId}-note`).textContent = upload && !upload.file ? `Select ${upload.fileName} again` : '';
+  const preview = $(`${inputId}-preview`);
+  if (preview) {
+    URL.revokeObjectURL(preview.src);
+    preview.hidden = !upload?.file;
+    if (upload?.file) {
+      preview.src = URL.createObjectURL(upload.file);
+    } else {
+      preview.removeAttribute('src');
+    }
+  }
+  if (!upload?.file) {
+    $(inputId).value = '';
+  }
+}
+
+const DIALOG_FILES = { banner: 'banner', background: 'background', licenseFile: 'license-file' };
+
+function renderDialogs() {
+  Object.entries(DIALOG_FILES).forEach(([key, inputId]) => renderDialogFile(key, inputId));
+  const wizard = $('wizard').checked;
+  [...Object.values(DIALOG_FILES), 'license-text'].forEach(id => { $(id).disabled = !wizard; });
+  $('license-text').disabled = !wizard || state.licenseFile !== null;
+}
+
+for (const [key, inputId] of Object.entries(DIALOG_FILES)) {
+  $(inputId).addEventListener('change', event => {
+    const file = event.target.files[0];
+    if (file) {
+      state[key] = { file, fileName: file.name };
+      renderDialogs();
+    }
+  });
+  $(`${inputId}-clear`).addEventListener('click', () => {
+    state[key] = null;
+    renderDialogs();
+  });
+}
+$('wizard').addEventListener('change', renderDialogs);
+
+/* Configuration */
+
+/** Creates the configuration for the back end and collects the files it refers to. */
+function collect() {
+  const uploads = new Map();
+  const upload = item => {
+    if (!item) {
+      return null;
+    }
+    const key = `upload-${uploads.size}`;
+    uploads.set(key, item.file);
+    return { key, fileName: item.fileName };
+  };
+  const config = Object.fromEntries(TEXT_FIELDS.map(id => [id, $(id).value]));
+  Object.assign(config, {
+    scope: scope(),
+    environment: state.environment,
+    shortcuts: state.shortcuts.map(({ icon, ...shortcut }) => ({ ...shortcut, iconUpload: upload(icon) })),
+    extras: state.extras.map(item => ({
+      path: item.path,
+      directory: item.directory,
+      size: item.size,
+      upload: item.directory ? null : upload(item),
+    })),
+    dialogs: {
+      wizard: $('wizard').checked,
+      banner: upload(state.banner),
+      background: upload(state.background),
+      licenseText: $('license-text').value,
+      licenseFile: upload(state.licenseFile),
+    },
+    zip: { fileName: state.zip.fileName, stripRoot: $('strip-root').checked, entries: state.zip.entries },
+  });
+  return { config, uploads };
+}
+
+function apply(config) {
+  TEXT_FIELDS.forEach(id => { if (config[id] != null) $(id).value = config[id]; });
+  document.querySelector(`input[name=scope][value=${config.scope === 'PER_MACHINE' ? 'PER_MACHINE' : 'PER_USER'}]`).checked = true;
+  const missing = upload => upload ? { file: null, fileName: upload.fileName } : null;
+  state.zip = { file: null, fileName: config.zip.fileName, entries: config.zip.entries };
+  $('zip-file').value = '';
+  $('strip-root').checked = config.zip.stripRoot;
+  state.environment = config.environment;
+  state.shortcuts = config.shortcuts.map(({ iconUpload, ...shortcut }) => ({ ...shortcut, icon: missing(iconUpload) }));
+  state.extras = config.extras.map(({ upload, ...item }) => ({ ...item, ...missing(upload) }));
+  $('wizard').checked = config.dialogs.wizard;
+  $('license-text').value = config.dialogs.licenseText;
+  state.banner = missing(config.dialogs.banner);
+  state.background = missing(config.dialogs.background);
+  state.licenseFile = missing(config.dialogs.licenseFile);
+  render();
+}
+
+/** Names of files that were selected when the configuration was saved, but not since it was opened. */
+function missingFiles() {
+  const problems = [];
+  const check = (field, item) => {
+    if (item && !item.file) {
+      problems.push({ field, message: `${item.fileName} has to be selected again` });
+    }
+  };
+  if (state.zip.fileName) {
+    check('zip', state.zip);
+  }
+  state.shortcuts.forEach((s, i) => check(`shortcuts[${i}].iconPath`, s.icon));
+  state.extras.filter(e => !e.directory).forEach(e => check(`extras[${state.extras.indexOf(e)}].path`, e));
+  if ($('wizard').checked) {
+    Object.keys(DIALOG_FILES).forEach(key => check(`dialogs.${key}`, state[key]));
+  }
+  return problems;
+}
+
+async function post(url, config) {
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(config),
+  });
+  if (!response.ok) {
+    throw new Error(`The server answered with status ${response.status}`);
+  }
+  return response;
+}
+
+$('save').addEventListener('click', async () => {
+  try {
+    const { config } = collect();
+    const blob = await (await post('/api/wxs', config)).blob();
+    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'main.wxs' });
+    link.click();
+    setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
+    message('Saved as main.wxs. The selected files are not part of it.');
+  } catch (e) {
+    message(`Cannot save: ${e.message}`, true);
+  }
+});
+
+$('open').addEventListener('click', () => $('open-file').click());
+$('open-file').addEventListener('change', async event => {
+  const file = event.target.files[0];
+  event.target.value = '';
+  if (!file) {
+    return;
+  }
+  const match = (await file.text()).match(/<!--repackage-config\r?\n([\s\S]*?)\r?\n-->/);
+  try {
+    if (!match) {
+      throw new Error('it was not saved by this application');
+    }
+    apply(JSON.parse(match[1]));
+    clearProblems();
+    message(`Opened ${file.name}. Select the files again before you submit it.`);
+  } catch (e) {
+    message(`Cannot open ${file.name}: ${e.message}`, true);
+  }
+});
+
+/**
+ * Checks the settings and passes the configuration and all selected files to the action. A missing ZIP file is only a
+ * problem if it is not optional.
+ */
+async function submit(zipOptional, action) {
+  clearProblems();
+  message('');
+  $('submit').disabled = $('save-bundle').disabled = true;
+  try {
+    const { config, uploads } = collect();
+    if (!state.zip.file) {
+      config.zip = { ...config.zip, entries: [] };
+    }
+    const { problems } = await (await post(`/api/validate?zipOptional=${zipOptional && !state.zip.file}`, config)).json();
+    const missing = missingFiles().filter(problem => !zipOptional || problem.field !== 'zip');
+    const all = [...missing, ...problems];
+    if (all.length > 0) {
+      showProblems(all);
+      return;
+    }
+    const form = new FormData();
+    // The server reads the entries from the ZIP itself.
+    const json = JSON.stringify({ ...config, zip: { ...config.zip, entries: [] } });
+    form.append('config', new Blob([json], { type: 'application/json' }), 'config.json');
+    if (state.zip.file) {
+      form.append('zip', state.zip.file);
+    }
+    uploads.forEach((file, key) => { if (file) form.append(key, file); });
+    await action(form);
+  } catch (e) {
+    message(e.message, true);
+  } finally {
+    $('submit').disabled = $('save-bundle').disabled = false;
+  }
+}
+
+$('submit').addEventListener('click', () => submit(false, form => {
+  selectTab('build');
+  return startBuild(form);
+}));
+
+$('save-bundle').addEventListener('click', () => submit(true, async form => {
+  const name = await downloadBundle(form, message);
+  message(`Saved as ${name}.${state.zip.file ? '' : ' It does not contain a ZIP file, because none is selected.'}`);
+}));
+
+/* Messages */
+
+function message(text, error = false) {
+  $('message').textContent = text;
+  $('message').style.color = error ? 'var(--error)' : '';
+}
+
+function clearProblems() {
+  $('problems').hidden = true;
+  document.querySelectorAll('[aria-invalid], [data-invalid]').forEach(e => {
+    e.removeAttribute('aria-invalid');
+    delete e.dataset.invalid;
+  });
+}
+
+// A field is not marked any more as soon as the user changes something in it.
+document.addEventListener('input', event => {
+  event.target.removeAttribute('aria-invalid');
+  const group = event.target.closest('[data-invalid]');
+  if (group) {
+    delete group.dataset.invalid;
+  }
+});
+
+const FIELD_NAMES = {
+  name: 'Name', version: 'Version', manufacturer: 'Manufacturer', upgradeCode: 'Installer UUID', scope: 'Install for',
+  arch: 'Architecture', userLocation: 'Location', subdirectory: 'Subfolder', startMenuFolder: 'Start menu folder', zip: 'ZIP file',
+};
+const LIST_NAMES = { shortcuts: 'Start menu entry', environment: 'Environment variable', extras: 'Additional file', dialogs: 'Dialogs' };
+
+function describe(field) {
+  const [, list, index] = field.match(/^(\w+)(?:\[(\d+)])?/);
+  return FIELD_NAMES[field] ?? `${LIST_NAMES[list] ?? field}${index === undefined ? '' : ` ${Number(index) + 1}`}`;
+}
+
+function showProblems(problems) {
+  $('problems-list').replaceChildren(...problems.map(problem => {
+    const target = document.querySelector(`[data-field="${CSS.escape(problem.field)}"]`);
+    const input = target?.matches('input, select') ? target : target?.querySelector('input');
+    if (target === input) {
+      target?.setAttribute('aria-invalid', 'true');
+    } else {
+      target.dataset.invalid = 'true';
+    }
+    const button = Object.assign(document.createElement('button'), {
+      type: 'button', className: 'link-button', textContent: `${describe(problem.field)}: ${problem.message}`,
+    });
+    button.addEventListener('click', () => {
+      const view = target?.closest('[role=tabpanel]');
+      if (view) {
+        selectTab(view.id.replace('view-', ''));
+      }
+      input?.focus();
+    });
+    const item = document.createElement('li');
+    item.append(button);
+    return item;
+  }));
+  $('problems').hidden = false;
+}
+
+$('problems-close').addEventListener('click', () => { $('problems').hidden = true; });
+
+/* Tabs */
+
+const tabs = [...document.querySelectorAll('[role=tab]')];
+
+function selectTab(name) {
+  tabs.forEach(tab => {
+    const selected = tab.id === `tab-${name}`;
+    tab.setAttribute('aria-selected', selected);
+    tab.tabIndex = selected ? 0 : -1;
+    $(tab.getAttribute('aria-controls')).hidden = !selected;
+  });
+}
+
+tabs.forEach((tab, i) => {
+  tab.addEventListener('click', () => selectTab(tab.id.replace('tab-', '')));
+  tab.addEventListener('keydown', event => {
+    const step = { ArrowRight: 1, ArrowLeft: -1 }[event.key];
+    if (step) {
+      const next = tabs[(i + step + tabs.length) % tabs.length];
+      next.click();
+      next.focus();
+    }
+  });
+});
+
+function render() {
+  renderLocation();
+  renderZip();
+  renderVariables();
+  renderShortcuts();
+  renderExtras();
+  renderDialogs();
+}
+
+// Browsers restore the input fields when a page is reloaded, but not the selected files.
+$('zip-file').value = '';
+render();
+
+const job = new URLSearchParams(location.hash.slice(1)).get('job');
+if (job) {
+  selectTab('build');
+  showJob(job);
+}

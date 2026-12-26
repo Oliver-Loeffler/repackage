@@ -1,0 +1,44 @@
+<section class="panel" aria-labelledby="dialogs-title">
+  <h2 id="dialogs-title">Installer dialogs</h2>
+  <div class="panel-body form">
+    <span>Dialogs</span>
+    <label class="check"><input type="checkbox" id="wizard" checked> Guide the user with a setup wizard</label>
+    <p class="hint">Without the wizard, Windows installs right away and only shows a progress bar.</p>
+
+    <label for="banner">Banner image</label>
+    <div class="image-row" data-field="dialogs.banner">
+      <div class="row">
+        <input type="file" id="banner" accept="image/png,image/jpeg,image/gif,image/bmp">
+        <button type="button" class="icon-button" id="banner-clear" aria-label="Use the default banner" title="Use the default">×</button>
+        <span class="hint">493 × 58 pixels, at the top of the inner pages. The text is black, so keep the left side light.</span>
+      </div>
+      <p class="hint" id="banner-note"></p>
+      <img id="banner-preview" class="preview banner-preview" alt="Preview of the banner" hidden>
+    </div>
+
+    <label for="background">Background image</label>
+    <div class="image-row" data-field="dialogs.background">
+      <div class="row">
+        <input type="file" id="background" accept="image/png,image/jpeg,image/gif,image/bmp">
+        <button type="button" class="icon-button" id="background-clear" aria-label="Use the default background" title="Use the default">×</button>
+        <span class="hint">493 × 312 pixels, on the first and the last page. The text covers the right two thirds.</span>
+      </div>
+      <p class="hint" id="background-note"></p>
+      <img id="background-preview" class="preview background-preview" alt="Preview of the background" hidden>
+    </div>
+
+    <label for="license-file">License file</label>
+    <div data-field="dialogs.licenseFile">
+      <div class="row">
+        <input type="file" id="license-file" accept=".rtf,.txt,text/plain,application/rtf">
+        <button type="button" class="icon-button" id="license-file-clear" aria-label="Remove the license file" title="Remove">×</button>
+        <span class="hint">RTF or plain text</span>
+      </div>
+      <p class="hint" id="license-file-note"></p>
+    </div>
+
+    <label for="license-text">or license text</label>
+    <textarea id="license-text" rows="12" class="mono"></textarea>
+    <p class="hint">With a license, the wizard starts with it and the user has to accept it.</p>
+  </div>
+</section>

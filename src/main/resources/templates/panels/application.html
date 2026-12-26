@@ -1,0 +1,42 @@
+<section class="panel" id="panel-application" aria-labelledby="application-title">
+  <h2 id="application-title">Application</h2>
+  <div class="panel-body form">
+    <label for="name">Name</label>
+    <input id="name" data-field="name" maxlength="128" required>
+
+    <label for="version">Version</label>
+    <input id="version" data-field="version" placeholder="1.0.0" required>
+
+    <label for="manufacturer">Manufacturer</label>
+    <input id="manufacturer" data-field="manufacturer" maxlength="128" required>
+
+    <label for="upgradeCode">Installer UUID</label>
+    <div class="row">
+      <input id="upgradeCode" data-field="upgradeCode" class="mono grow" value="{upgradeCode}" spellcheck="false" required>
+      <button type="button" id="new-uuid">New</button>
+    </div>
+    <p class="hint">Keep the UUID (upgrade code) for all versions of the application, so that a new version replaces the old one.</p>
+
+    <span id="scope-label">Install for</span>
+    <div class="row" role="radiogroup" aria-labelledby="scope-label" data-field="scope">
+      <label class="check"><input type="radio" name="scope" value="PER_USER" checked> Current user</label>
+      <label class="check"><input type="radio" name="scope" value="PER_MACHINE"> All users (per machine)</label>
+    </div>
+
+    <label for="userLocation" data-scope="PER_USER">Location</label>
+    <select id="userLocation" data-field="userLocation" data-scope="PER_USER">
+      <option value="LOCAL">Local application data</option>
+      <option value="ROAMING">Roaming application data</option>
+    </select>
+
+    <label for="arch">Architecture</label>
+    <select id="arch" data-field="arch">
+      <option value="X64" selected>64-bit (x64)</option>
+      <option value="X86">32-bit (x86)</option>
+    </select>
+
+    <label for="subdirectory">Subfolder</label>
+    <input id="subdirectory" data-field="subdirectory" placeholder="Name of the application">
+    <p class="hint">Installs to <code id="location-preview"></code></p>
+  </div>
+</section>

@@ -1,0 +1,71 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="darcula">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark light">
+  <title>Repackage – ZIP to MSI</title>
+  <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/css/app.css">
+  <script src="/js/theme.js"></script>
+  <script type="module" src="/js/app.js"></script>
+</head>
+<body>
+  <header class="toolbar">
+    <h1>Repackage</h1>
+    <label class="zip-picker" data-field="zip">
+      <span>ZIP file</span>
+      <input type="file" id="zip-file" accept=".zip,application/zip">
+    </label>
+    <span id="zip-summary" class="hint" role="status">No file selected</span>
+    <label class="check" id="strip-root-row" hidden>
+      <input type="checkbox" id="strip-root"> Leave out the top-level folder <code id="strip-root-name"></code>
+    </label>
+    <button type="button" id="theme-toggle" class="push-right">Switch theme</button>
+  </header>
+
+  {#if missingTools}
+  <p class="banner warning">Not installed: {#for tool in missingTools}<code>{tool}</code>{#if tool_hasNext}, {/if}{/for}.
+    Install the package <code>msitools</code> (on Debian and Ubuntu also <code>wixl</code>) to build installers.</p>
+  {/if}
+
+  <nav class="tabs" role="tablist" aria-label="Views">
+    <button type="button" role="tab" id="tab-setup" aria-controls="view-setup" aria-selected="true">Setup</button>
+    <button type="button" role="tab" id="tab-dialogs" aria-controls="view-dialogs" aria-selected="false" tabindex="-1">Dialogs &amp; License</button>
+    <button type="button" role="tab" id="tab-build" aria-controls="view-build" aria-selected="false" tabindex="-1">Build <span id="build-badge" class="badge" hidden></span></button>
+  </nav>
+
+  <section id="problems" class="banner error" role="alert" hidden>
+    <button type="button" id="problems-close" class="icon-button" aria-label="Close">×</button>
+    <strong>These settings have to be corrected first:</strong>
+    <ul id="problems-list"></ul>
+  </section>
+
+  <main>
+    <div role="tabpanel" id="view-setup" class="quadrants" aria-labelledby="tab-setup">
+      {#include panels/application /}
+      {#include panels/environment /}
+      {#include panels/startmenu /}
+      {#include panels/files /}
+    </div>
+    <div role="tabpanel" id="view-dialogs" class="page" aria-labelledby="tab-dialogs" hidden>
+      {#include panels/dialogs /}
+    </div>
+    <div role="tabpanel" id="view-build" class="page build" aria-labelledby="tab-build" hidden>
+      {#include panels/build /}
+    </div>
+  </main>
+
+  <footer class="button-bar">
+    <input type="file" id="open-file" accept=".wxs" hidden>
+    <button type="button" id="open">Open configuration…</button>
+    <button type="button" id="save">Save configuration</button>
+    <button type="button" id="save-bundle" title="All files, the main.wxs and the instructions to build the MSI by hand">Save bundle</button>
+    <span id="message" class="hint" role="status"></span>
+    <button type="button" id="submit" class="primary push-right">Submit and build</button>
+  </footer>
+
+  <datalist id="package-files"></datalist>
+  <datalist id="package-icons"></datalist>
+</body>
+</html>

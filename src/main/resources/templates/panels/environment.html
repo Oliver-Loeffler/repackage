@@ -1,0 +1,37 @@
+<section class="panel" id="panel-environment" aria-labelledby="environment-title">
+  <h2 id="environment-title">Environment variables
+    <button type="button" id="add-variable" class="push-right">Add variable</button>
+  </h2>
+  <div class="panel-body">
+    <table id="variables" class="grid" hidden>
+      <thead><tr><th class="w-name">Name</th><th class="w-mode">Action</th><th>Value</th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="hint">
+      <code>[INSTALLDIR]</code> is replaced during setup with the installation folder. It ends with a backslash, so write
+      <code>[INSTALLDIR]bin</code>. Append and prepend are meant for lists like <code>PATH</code>.
+      All variables are removed on uninstall.
+    </p>
+    <details class="hint">
+      <summary>Other values that are known during setup</summary>
+      {#for reference in references}<code>[{reference}]</code> {/for}
+      <code>[%VARIABLE]</code>
+    </details>
+  </div>
+</section>
+
+<template id="variable-row">
+  <tr>
+    <td><input data-key="name" class="mono" aria-label="Variable name" placeholder="APP_HOME" spellcheck="false"></td>
+    <td><select data-key="mode" aria-label="Action">
+      <option value="SET">Set</option>
+      <option value="APPEND">Append</option>
+      <option value="PREPEND">Prepend</option>
+    </select></td>
+    <td><div class="row">
+      <input data-key="value" class="mono grow" aria-label="Value" spellcheck="false">
+      <button type="button" data-action="install-dir" title="Insert the installation folder">+ Folder</button>
+    </div></td>
+    <td><button type="button" class="icon-button" data-action="remove" aria-label="Remove variable" title="Remove">×</button></td>
+  </tr>
+</template>
