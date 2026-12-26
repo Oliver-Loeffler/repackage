@@ -38,7 +38,7 @@ public record InstallerConfig(
         environment = copy(environment);
         extras = copy(extras);
         dialogs = dialogs == null ? new Dialogs(false, false, null, null, "", null) : dialogs;
-        packaging = packaging == null ? new Packaging(null, null) : packaging;
+        packaging = packaging == null ? new Packaging(null, null, false, false) : packaging;
         zip = zip == null ? new Zip("", false, List.of()) : zip;
     }
 
@@ -134,11 +134,16 @@ public record InstallerConfig(
         SEPARATE
     }
 
-    /** How the files are stored. */
+    /**
+     * What is done with the files, and how they are stored.
+     *
+     * @param removePdb whether to leave out the debug symbols of MSVC, which are separate files
+     * @param stripDebug whether to remove the debug information in programs that were built with MinGW
+     */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Packaging(Duplicates duplicates, Cabinets cabinets) {
+    public record Packaging(Duplicates duplicates, Cabinets cabinets, boolean removePdb, boolean stripDebug) {
         public Packaging {
-            duplicates = duplicates == null ? Duplicates.AUTO : duplicates;
+            duplicates = duplicates == null ? Duplicates.ONCE : duplicates;
             cabinets = cabinets == null ? Cabinets.AUTO : cabinets;
         }
     }

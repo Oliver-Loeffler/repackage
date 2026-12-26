@@ -39,10 +39,17 @@
     <input id="subdirectory" data-field="subdirectory" placeholder="Name of the application">
     <p class="hint">Installs to <code id="location-preview"></code></p>
 
+    <span id="symbols-label">Debug symbols</span>
+    <div class="checks" role="group" aria-labelledby="symbols-label">
+      <label class="check"><input type="checkbox" id="remove-pdb" data-field="packaging.removePdb"> <span>Leave out MSVC debug symbols (<code>.pdb</code>)</span></label>
+      <label class="check"><input type="checkbox" id="strip-debug" data-field="packaging.stripDebug"> <span>Remove them from MinGW programs (<code>strip --strip-debug</code>)</span></label>
+    </div>
+    <p class="hint">The second option changes <code>.exe</code> and <code>.dll</code> files. Signed files are never changed.</p>
+
     <label for="duplicates">Identical files</label>
     <select id="duplicates" data-field="packaging.duplicates">
-      <option value="AUTO" selected>Store once in large packages</option>
-      <option value="ONCE">Always store once</option>
+      <option value="ONCE" selected>Always store once</option>
+      <option value="AUTO">Store once in large packages</option>
       <option value="EACH">Store each of them</option>
     </select>
 

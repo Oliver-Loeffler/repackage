@@ -8,6 +8,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
@@ -24,11 +25,18 @@ final class ToolRunner {
      */
     static int run(List<String> command, Path directory, Duration timeout, Consumer<String> stdout,
             Consumer<String> stderr) throws PackagingException, InterruptedException {
+        return run(command, directory, Map.of(), timeout, stdout, stderr);
+    }
+
+    /** @param environment additional variables */
+    static int run(List<String> command, Path directory, Map<String, String> environment, Duration timeout,
+            Consumer<String> stdout, Consumer<String> stderr) throws PackagingException, InterruptedException {
         ProcessBuilder builder = new ProcessBuilder(command).directory(directory.toFile());
         // English messages, and file names in UTF-8.
         builder.environment().put("LC_ALL", "C.UTF-8");
         // Temporary files of a tool that is killed are deleted together with those of the job.
         builder.environment().put("TMPDIR", directory.toString());
+        builder.environment().putAll(environment);
         Process process;
         try {
             process = builder.start();

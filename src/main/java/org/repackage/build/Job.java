@@ -83,6 +83,10 @@ public final class Job {
         return directory.resolve("sources");
     }
 
+    Path temporary() {
+        return directory.resolve("temporary");
+    }
+
     Path wxsFile() {
         return directory.resolve("main.wxs");
     }

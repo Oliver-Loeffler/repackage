@@ -170,7 +170,7 @@ public class MsiTools {
         return problems;
     }
 
-    private static Optional<Path> locate(String tool) {
+    static Optional<Path> locate(String tool) {
         String searchPath = System.getenv().getOrDefault("PATH", "");
         return Stream.of(searchPath.split(File.pathSeparator)).map(directory -> Path.of(directory).resolve(tool))
                 .filter(Files::isExecutable).findFirst();

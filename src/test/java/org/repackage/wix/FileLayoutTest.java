@@ -60,16 +60,16 @@ class FileLayoutTest {
     @CsvSource({ "AUTO,1,true,false", "AUTO,2,false,false", "EMBEDDED,1,true,false", "EMBEDDED,2,true,true",
             "SEPARATE,0,false,false" })
     void separatesLargeCabinets(Cabinets cabinets, long gigabytes, boolean embedded, boolean tooLarge) {
-        FileLayout layout = layout(config(new Packaging(null, cabinets), 5), gigabytes * GB, true);
+        FileLayout layout = layout(config(new Packaging(null, cabinets, false, false), 5), gigabytes * GB, true);
 
         assertEquals(embedded, layout.embedded());
         assertEquals(tooLarge, layout.tooLargeToEmbed());
     }
 
     @ParameterizedTest
-    @CsvSource({ "AUTO,10000,false", "AUTO,10001,true", "ONCE,1,true", "EACH,10001,false" })
-    void findsDuplicatesInLargePackages(Duplicates duplicates, int files, boolean once) {
-        InstallerConfig config = config(new Packaging(duplicates, null), new long[files]);
+    @CsvSource({ ",1,true", "AUTO,10000,false", "AUTO,10001,true", "ONCE,1,true", "EACH,10001,false" })
+    void findsDuplicates(Duplicates duplicates, int files, boolean once) {
+        InstallerConfig config = config(new Packaging(duplicates, null, false, false), new long[files]);
 
         assertEquals(once, FileLayout.storesOnce(config, Payload.of(config)));
     }

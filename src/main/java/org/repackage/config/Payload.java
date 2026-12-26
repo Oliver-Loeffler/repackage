@@ -66,6 +66,16 @@ public final class Payload {
         return payload;
     }
 
+    /** The same payload without some of its files. Their directories stay. */
+    public Payload without(Collection<String> paths) {
+        Payload payload = new Payload();
+        payload.files.putAll(files);
+        payload.directories.putAll(directories);
+        payload.problems.addAll(problems);
+        paths.forEach(path -> payload.files.remove(key(path)));
+        return payload;
+    }
+
     /** The .url file that is installed for a web link. */
     public static String linkPath(Shortcut shortcut) {
         return LINK_DIRECTORY + "/" + shortcut.name() + ".url";

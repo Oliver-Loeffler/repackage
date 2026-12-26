@@ -238,7 +238,7 @@ class PackagingTest {
         InstallerConfig config = TestConfigs.with(config(Scope.PER_USER,
                 List.of(new Shortcut("App", ShortcutType.FILE, "b/copy.exe", "", "", "z/copy.ico", null)), List.of(),
                 List.of(new ExtraItem("extra/x.txt", false, 4, new Upload("extra", "x.txt"))), null, null),
-                new Packaging(Duplicates.ONCE, null));
+                new Packaging(Duplicates.ONCE, null, false, false));
         byte[] zip = zip(Map.of("a/app.exe", "same", "b/copy.exe", "same", "b/other.txt", "other", "empty1", "",
                 "empty2", "", "a/app.ico", "icon", "z/copy.ico", "icon"));
 
@@ -272,10 +272,106 @@ class PackagingTest {
     }
 
     @Test
+    void removesDebugSymbols() throws Exception {
+        assumeWixl();
+        byte[] x64 = program("x64.exe");
+        byte[] x86 = program("x86.dll");
+        byte[] signed = program("signed.exe");
+        byte[] installer = java.util.Arrays.copyOf(x64, x64.length + 10);
+        installer[installer.length - 1] = 1;
+        byte[] catalog = { 0x30, 0x20, 0x06, 0x09, 0x2B, 0x06, 0x01, 0x04, 0x01, (byte) 0x82, 0x37, 0x0A, 0x01 };
+        byte[] pdb = "Microsoft C/C++ MSF 7.00\r\n".getBytes(StandardCharsets.US_ASCII);
+        Map<String, byte[]> files = new LinkedHashMap<>();
+        files.put("bin/x64.exe", x64);
+        files.put("bin/copy.exe", x64);
+        files.put("bin/older.exe", withWritableImports(x64));
+        files.put("bin/X86.DLL", x86);
+        files.put("bin/signed.exe", signed);
+        files.put("bin/installer.exe", installer);
+        files.put("bin/script.exe", "#!/bin/sh".getBytes(StandardCharsets.US_ASCII));
+        files.put("bin/app.pdb", pdb);
+        files.put("bin/protein.pdb", "HEADER    PLANT PROTEIN".getBytes(StandardCharsets.US_ASCII));
+        files.put("bin/other.x64", x86);
+        files.put("driver/app.cat", catalog);
+        files.put("driver/amd64/x64.exe", x64);
+        InstallerConfig config = TestConfigs.with(config(Scope.PER_USER, List.of(), List.of(), List.of(), null, null),
+                new Packaging(Duplicates.EACH, null, false, false));
+        InstallerConfig enabled = TestConfigs.with(config, new Packaging(Duplicates.EACH, null, true, true));
+
+        JsonPath job = run("/api/bundles", enabled, Map.of("zip", zipBytes(files)), false);
+
+        Path payload = unpackBundle(job).resolve("payload");
+        for (String changed : List.of("bin/x64.exe", "bin/copy.exe", "bin/older.exe", "bin/X86.DLL")) {
+            assertTrue(Files.size(payload.resolve(changed)) < files.get(changed).length * 3 / 4, changed);
+        }
+        assertArrayEquals(Files.readAllBytes(payload.resolve("bin/x64.exe")),
+                Files.readAllBytes(payload.resolve("bin/copy.exe")), "reproducible");
+        assertFalse(Files.exists(payload.resolve("bin/app.pdb")));
+        for (String same : List.of("bin/signed.exe", "bin/installer.exe", "bin/script.exe", "bin/protein.pdb",
+                "bin/other.x64", "driver/app.cat", "driver/amd64/x64.exe")) {
+            assertArrayEquals(files.get(same), Files.readAllBytes(payload.resolve(same)), same);
+        }
+        String log = job.getString("lines.text");
+        assertTrue(log.contains("Left out 1 files with MSVC debug symbols"), log);
+        assertTrue(log.contains("Not changed: bin/signed.exe is signed"), log);
+        assertTrue(log.contains("Not changed: bin/installer.exe contains additional data"), log);
+        assertTrue(log.contains("Not changed: driver/amd64/x64.exe because it may be signed by a security catalog"), log);
+        assertTrue(log.contains("Removed debug information from 4 programs"), log);
+
+        // Without the options nothing changes.
+        Files.move(payload.getParent(), directory.resolve("first"));
+        Path unchanged = unpackBundle(run("/api/bundles", config, Map.of("zip", zipBytes(files)), false));
+        for (var file : files.entrySet()) {
+            assertArrayEquals(file.getValue(), Files.readAllBytes(unchanged.resolve("payload/" + file.getKey())));
+        }
+    }
+
+    /** The other files are created from the stored one, so it must not be changed if one of them must not. */
+    @Test
+    void keepsDebugSymbolsOfFileWithProtectedCopy() throws Exception {
+        assumeWixl();
+        byte[] x64 = program("x64.exe");
+        byte[] x86 = program("x86.dll");
+        InstallerConfig config = TestConfigs.with(config(Scope.PER_USER, List.of(), List.of(), List.of(), null, null),
+                new Packaging(Duplicates.ONCE, null, true, true));
+        Map<String, byte[]> files = Map.of("a.exe", x64, "b.bin", x64, "c.dll", x86, "d.dll", x86, "e.pdb",
+                "Microsoft C/C++ MSF 7.00\r\n".getBytes(StandardCharsets.US_ASCII));
+
+        JsonPath job = build(config, Map.of("zip", zipBytes(files)), false);
+
+        assertEquals("SUCCEEDED", job.getString("status"), () -> job.getString("lines.text"));
+        assertTrue(job.getString("lines.text").contains("Not changed: a.exe because the identical file b.bin is not"));
+        Path msi = download(job, "setup.msi");
+        Map<String, Integer> sizes = table(msi, "File").stream()
+                .collect(Collectors.toMap(row -> row[2], row -> Integer.parseInt(row[3])));
+        assertEquals(Set.of("a.exe", "c.dll"), sizes.keySet());
+        assertEquals(x64.length, sizes.get("a.exe"));
+        assertTrue(sizes.get("c.dll") < x86.length);
+    }
+
+    @Test
+    void packageCannotConsistOfDebugSymbols() throws Exception {
+        InstallerConfig config = TestConfigs.with(config(Scope.PER_USER, List.of(), List.of(), List.of(), null, null),
+                new Packaging(null, null, true, false));
+
+        JsonPath job = build(config, Map.of("zip", zip(Map.of("a.pdb", "Microsoft C/C++ MSF 7.00\r\n"))), false);
+
+        assertEquals("FAILED", job.getString("status"));
+        assertTrue(job.getString("lines.text").contains("there are no files to install"));
+    }
+
+    @Test
+    void acceptsConfigurationsWithoutNewSettings() {
+        given().contentType("application/json").body("{\"packaging\":{\"cabinets\":\"AUTO\"}}").post("/api/wxs").then()
+                .statusCode(200).body(containsString("\"stripDebug\":false"))
+                .body(containsString("\"duplicates\":\"ONCE\""));
+    }
+
+    @Test
     void separateCabinetsNeedPatchedWixl() throws Exception {
         assumeWixl();
         InstallerConfig config = TestConfigs.with(config(Scope.PER_USER, List.of(), List.of(), List.of(), null,
-                TestConfigs.zip(false, "a.txt")), new Packaging(null, Cabinets.SEPARATE));
+                TestConfigs.zip(false, "a.txt")), new Packaging(null, Cabinets.SEPARATE, false, false));
         boolean supported = tools.inspectWixl().orElseThrow().severalCabinets();
 
         List<String> fields = given().contentType("application/json").body(json.writeValueAsString(config))
@@ -423,14 +519,32 @@ class PackagingTest {
     }
 
     protected static byte[] zip(Map<String, String> files) throws IOException {
+        Map<String, byte[]> contents = new LinkedHashMap<>();
+        files.forEach((name, content) -> contents.put(name, content.getBytes(StandardCharsets.UTF_8)));
+        return zipBytes(contents);
+    }
+
+    private static byte[] zipBytes(Map<String, byte[]> files) throws IOException {
         ByteArrayOutputStream result = new ByteArrayOutputStream();
         try (ZipOutputStream zip = new ZipOutputStream(result)) {
             for (var file : files.entrySet()) {
                 zip.putNextEntry(new ZipEntry(file.getKey()));
-                zip.write(file.getValue().getBytes(StandardCharsets.UTF_8));
+                zip.write(file.getValue());
             }
         }
         return result.toByteArray();
+    }
+
+    /** As older versions of MinGW create them. */
+    private static byte[] withWritableImports(byte[] program) {
+        byte[] result = program.clone();
+        int name = new String(result, StandardCharsets.ISO_8859_1).indexOf(".idata");
+        result[name + 39] = (byte) 0xC0;
+        return result;
+    }
+
+    private static byte[] program(String name) throws IOException {
+        return Files.readAllBytes(Path.of("src/test/resources/programs", name));
     }
 
     private static byte[] png() throws IOException {

@@ -30,6 +30,7 @@ import org.repackage.config.InstallerConfig.Dialogs;
 import org.repackage.config.InstallerConfig.Shortcut;
 import org.repackage.config.InstallerConfig.Upload;
 import org.repackage.config.Payload;
+import org.repackage.config.Payload.PayloadFile;
 import org.repackage.config.Problem;
 import org.repackage.wix.FileLayout;
 import org.repackage.wix.WixGenerator;
@@ -50,17 +51,19 @@ public class PackagingService {
     private final PackagingConfig settings;
     private final WorkDirectory workDirectory;
     private final MsiTools tools;
+    private final SymbolStripper stripper;
     private final WixGenerator generator;
     private final BundleWriter bundleWriter;
     private final ExecutorService executor;
     private final Map<String, Job> jobs = new ConcurrentHashMap<>();
 
     public PackagingService(PackagingConfig settings, WorkDirectory workDirectory, MsiTools tools,
-            WixGenerator generator, BundleWriter bundleWriter) {
+            SymbolStripper stripper, WixGenerator generator, BundleWriter bundleWriter) {
         this.bundleWriter = bundleWriter;
         this.settings = settings;
         this.workDirectory = workDirectory;
         this.tools = tools;
+        this.stripper = stripper;
         this.generator = generator;
         this.executor = Executors.newFixedThreadPool(settings.maxConcurrentBuilds(),
                 Thread.ofPlatform().name("packaging-", 0).factory());
@@ -78,13 +81,14 @@ public class PackagingService {
 
     /** Checks whether the goal can be reached with this configuration and the available tools. */
     public List<Problem> validate(Job.Goal goal, InstallerConfig config, Payload payload, boolean hasZip) {
-        if (goal == Job.Goal.BUNDLE) {
-            // A bundle is useful without the ZIP file, too: its contents can be added to the directory later. It may also
-            // be built on another system, so the tools of this one do not matter.
-            return ConfigValidator.validate(config, payload, !hasZip);
+        // A bundle is useful without the ZIP file, too: its contents can be added to the directory later.
+        boolean bundle = goal == Job.Goal.BUNDLE;
+        List<Problem> problems = new ArrayList<>(ConfigValidator.validate(config, payload, bundle && !hasZip));
+        stripper.problem(config).ifPresent(problems::add);
+        if (!bundle) {
+            // A bundle may be built on another system, so these tools do not matter for it.
+            problems.addAll(tools.problems(config, payload));
         }
-        List<Problem> problems = new ArrayList<>(ConfigValidator.validate(config, payload));
-        problems.addAll(tools.problems(config, payload));
         return problems;
     }
 
@@ -147,6 +151,7 @@ public class PackagingService {
         } finally {
             workDirectory.delete(job.uploads());
             workDirectory.delete(job.sources());
+            workDirectory.delete(job.temporary());
             workDirectory.delete(job.installerDirectory());
             if (result == Job.Status.FAILED) {
                 workDirectory.delete(job.msiFile());
@@ -170,22 +175,29 @@ public class PackagingService {
             // The front end only has a preview of the contents, the uploaded file is what counts.
             config = config.withZipEntries(zip == null ? List.of() : zip.items());
             payload = Payload.of(config);
-            List<Problem> problems = validate(job.goal(), config, payload, zip != null);
-            if (!problems.isEmpty()) {
-                problems.forEach(problem -> log.add(Stream.STDERR, problem.field() + ": " + problem.message()));
-                throw new PackagingException("The configuration does not match the uploaded files");
-            }
+            check(job, config, payload, zip != null);
             Optional<String> spaceProblem = spaceProblem(payload, 0);
             if (spaceProblem.isPresent()) {
                 throw new PackagingException("The server has " + spaceProblem.get());
             }
             log.info("Unpacking " + payload.files().size() + " files");
             Unpacker.Result files = new Unpacker(zip, uploads, payloadDirectory).unpack(payload,
-                    FileLayout.storesOnce(config, payload), log);
+                    FileLayout.storesOnce(config, payload), config.packaging().removePdb(), log);
+            if (!files.symbolFiles().isEmpty()) {
+                payload = payload.without(files.symbolFiles().stream().map(PayloadFile::path).toList());
+                log.info(String.format(Locale.ENGLISH, "Left out %,d files with MSVC debug symbols, this saves %,d MB",
+                        files.symbolFiles().size(),
+                        files.symbolFiles().stream().mapToLong(PayloadFile::size).sum() / 1_000_000));
+                check(job, config, payload, zip != null);
+            }
             if (!files.originals().isEmpty()) {
                 log.info(String.format(Locale.ENGLISH,
                         "%,d of them have the same content as another one and are not stored again, this saves %,d MB",
                         files.originals().size(), files.savedBytes() / 1_000_000));
+            }
+            if (config.packaging().stripDebug()) {
+                files = stripper.strip(files, payloadDirectory, job.temporary(), log);
+                workDirectory.delete(job.temporary());
             }
             // Somebody who builds a bundle can get a wixl with this feature, it contains the script for that.
             boolean severalCabinets = job.goal() == Job.Goal.BUNDLE
@@ -229,6 +241,15 @@ public class PackagingService {
             workDirectory.delete(payloadDirectory);
             Archives.zip(job.installerDirectory(), job.baseName(), job.installerArchive(), false, Set.of());
             workDirectory.delete(job.installerDirectory());
+        }
+    }
+
+    private void check(Job job, InstallerConfig config, Payload payload, boolean hasZip) throws PackagingException {
+        List<Problem> problems = validate(job.goal(), config, payload, hasZip);
+        if (!problems.isEmpty()) {
+            problems.forEach(
+                    problem -> job.log().add(Stream.STDERR, problem.field() + ": " + problem.message()));
+            throw new PackagingException("The configuration does not match the uploaded files");
         }
     }
 

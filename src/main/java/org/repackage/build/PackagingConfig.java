@@ -29,4 +29,7 @@ public interface PackagingConfig {
     Optional<String> msiinfo();
 
     Optional<String> msibuild();
+
+    /** Removes debug information from Windows programs. */
+    Optional<String> strip();
 }

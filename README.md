@@ -8,6 +8,7 @@ generates a `main.wxs` in the format of the WiX Toolset 3 and builds it with `wi
 
 - Java 25
 - msitools: `dnf install msitools`, or `apt install wixl msitools`
+- `strip` from binutils, only to [remove debug symbols](#debug-symbols) from MinGW programs
 
 ### Newer version of wixl
 
@@ -62,13 +63,9 @@ larger than 2 GB. Packages with more than 10,000 files or 1 GB (unpacked) are th
 - **Several cabinets**, each with at most 30,000 files and 1 GB (unpacked). They are part of the MSI as long as this has
   less than about 1 GB. Otherwise they are separate files, and the result is a ZIP file with the MSI and its `cab*.cab`.
   The MSI only works together with them in the same directory. Windows needs them again for repairs.
-- **Identical files are stored once.** Windows creates the copies during the installation (table `DuplicateFile`). The
-  installed size is the same. A reinstallation restores missing copies, but may not correct changed ones; upgrades and
-  uninstalls remove all of them.
 - **One component for each folder** instead of each file, in features with at most 1,000 components. Windows allows 1,600.
 
-*Identical files* and *Cabinets* in the setup change the first two, also for small packages. A single file cannot be
-larger than 2 GB.
+*Cabinets* in the setup changes the first one, also for small packages. A single file cannot be larger than 2 GB.
 
 As an example, Rtools45 has 52,458 files with 3.3 GB. Only 182 MB of this are copies, and the MSI has 990 MB. The original
 EXE has 480 MB because of its much better compression (LZMA), which Windows Installer does not support.
@@ -76,6 +73,45 @@ EXE has 480 MB because of its much better compression (LZMA), which Windows Inst
 Everything is on the disk several times during the build: plan for the size of the ZIP plus twice the size of the unpacked
 files. `wixl` keeps the cabinets in memory, that is about the size of the finished installer. An upload can have 20 GB
 (`quarkus.http.limits.max-body-size`), and `wixl` one hour (`repackage.tool-timeout`).
+
+## Identical files
+
+Files with the same content are stored once, in packages of any size. Windows creates the copies during the installation
+(table `DuplicateFile`). The installed size is the same. A reinstallation restores missing copies, but may not correct
+changed ones; upgrades and uninstalls remove all of them. A package with such files has one component for each folder
+instead of each file.
+
+*Identical files* in the setup can limit this to large packages (more than 10,000 files or 1 GB), or turn it off.
+
+## Debug symbols
+
+Two options in the setup make a package smaller. Both are off by default, and also apply to additional files and
+bundles.
+
+**Leave out MSVC debug symbols** removes `.pdb` files. It checks their contents, because other programs use the same
+extension, for example for protein structures. Portable PDB files of .NET are not from MSVC and stay. Folders stay as
+well, even if they are empty afterwards.
+
+**Remove them from MinGW programs** runs `strip --strip-debug` for `.exe` and `.dll` files with debug information that
+GCC or Clang (GNU ld or LLD) created. Other files are not touched, in particular not those of MSVC and Go. As `strip`
+destroys signatures and appended data without a warning, these files are left alone:
+
+- files with a signature
+- files in the folder of a security catalog (`.cat`) and below, because it can contain their signatures. That is common
+  in driver packages.
+- files with data after the program, like installers and self-extracting archives
+- files that are stored once for several paths, if one of these must not be changed
+
+Afterwards everything that Windows loads has to be the same as before, otherwise the original is kept. `strip` also
+changes the memory protection of some sections, which is reverted. The output of the build lists the files with debug
+information that were not changed, and the reason.
+
+Signed programs keep their debug information. To remove it and sign the programs, save a bundle of the unsigned ones,
+sign them in its `payload` folder, and build the MSI there. A security catalog in another folder than its programs is
+not noticed. Lists of checksums in a package, like the ones of pacman in MSYS2, do not match the changed files any
+more.
+
+To use another tool, set `repackage.strip`. ARM64 programs need one that supports them, for example `llvm-strip`.
 
 ## Disk space
 

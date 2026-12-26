@@ -4,6 +4,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -11,9 +12,11 @@ import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.HexFormat;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 
 import org.repackage.config.Payload;
@@ -26,10 +29,16 @@ final class Unpacker {
 
     /**
      * @param stored the files in the directory
-     * @param originals for the path of each file that was left out the stored one with the same content
+     * @param originals for the path of each file that is the same as another one the stored one with this content
+     * @param savedBytes the size of these files
+     * @param symbolFiles the files with debug symbols that were left out
      */
-    record Result(List<StoredFile> stored, Map<String, PayloadFile> originals, long savedBytes) {
+    record Result(List<StoredFile> stored, Map<String, PayloadFile> originals, long savedBytes,
+            List<PayloadFile> symbolFiles) {
     }
+
+    /** All versions of the format start with this. Other programs use the same extension, for example for proteins. */
+    private static final byte[] PDB_SIGNATURE = "Microsoft C/C++ ".getBytes(StandardCharsets.US_ASCII);
 
     private final ZipSource zip;
     private final Map<String, Path> uploads;
@@ -42,12 +51,16 @@ final class Unpacker {
         this.target = target;
     }
 
-    /** @param once leaves out files if there is another one with the same content */
-    Result unpack(Payload payload, boolean once, JobLog log)
+    /**
+     * @param once leaves out files if there is another one with the same content
+     * @param removePdb leaves out the debug symbols of MSVC
+     */
+    Result unpack(Payload payload, boolean once, boolean removePdb, JobLog log)
             throws IOException, PackagingException, InterruptedException {
         List<StoredFile> stored = new ArrayList<>();
         Map<String, PayloadFile> originals = new HashMap<>();
         Map<String, PayloadFile> byContent = new HashMap<>();
+        List<PayloadFile> symbolFiles = new ArrayList<>();
         long saved = 0;
         for (PayloadFile file : payload.files()) {
             if (Thread.interrupted()) {
@@ -59,6 +72,11 @@ final class Unpacker {
             Path path = resolve(file);
             Files.createDirectories(path.getParent());
             String hash = write(file, path, once);
+            if (removePdb && isPdb(path)) {
+                Files.delete(path);
+                symbolFiles.add(file);
+                continue;
+            }
             long size = Files.size(path);
             // There is nothing to save for empty files.
             PayloadFile original = once && size > 0 ? byContent.putIfAbsent(hash, file) : null;
@@ -70,7 +88,16 @@ final class Unpacker {
                 saved += size;
             }
         }
-        return new Result(stored, originals, saved);
+        return new Result(stored, originals, saved, symbolFiles);
+    }
+
+    private static boolean isPdb(Path path) throws IOException {
+        if (!path.toString().toLowerCase(Locale.ROOT).endsWith(".pdb")) {
+            return false;
+        }
+        try (InputStream in = Files.newInputStream(path)) {
+            return Arrays.equals(in.readNBytes(PDB_SIGNATURE.length), PDB_SIGNATURE);
+        }
     }
 
     private Path resolve(PayloadFile file) throws PackagingException {

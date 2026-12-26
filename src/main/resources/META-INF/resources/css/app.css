@@ -131,6 +131,7 @@ button.primary:hover:enabled { background: var(--primary-hover); }
 
 .check { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
 .check input { margin: 0; }
+.checks { display: grid; justify-items: start; gap: 5px; }
 
 /* Frame */
 

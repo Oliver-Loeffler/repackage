@@ -14,8 +14,8 @@ import org.repackage.config.Payload.PayloadFile;
 /**
  * How the files are stored in the installer.
  * <p>
- * A small package has one component for each file and a single cabinet, which is the most robust way. That does not work
- * for large ones: a cabinet has limits, and the time that Windows and wixl need grows with the number of components.
+ * A small package without copies has one component for each file and a single cabinet, which is the most robust way. That
+ * does not work for large ones: a cabinet has limits, and the time that Windows and wixl need grows with the number of components.
  */
 public final class FileLayout {
 

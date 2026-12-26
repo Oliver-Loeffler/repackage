@@ -382,7 +382,12 @@ function collect() {
       licenseText: $('license-text').value,
       licenseFile: upload(state.licenseFile),
     },
-    packaging: { duplicates: $('duplicates').value, cabinets: $('cabinets').value },
+    packaging: {
+      duplicates: $('duplicates').value,
+      cabinets: $('cabinets').value,
+      removePdb: $('remove-pdb').checked,
+      stripDebug: $('strip-debug').checked,
+    },
     zip: { fileName: state.zip.fileName, stripRoot: $('strip-root').checked, entries: state.zip.entries },
   });
   return { config, uploads };
@@ -401,8 +406,10 @@ function apply(config) {
   $('wizard').checked = config.dialogs.wizard;
   $('directory-choice').checked = config.dialogs.directoryChoice === true;
   $('license-text').value = config.dialogs.licenseText;
-  $('duplicates').value = config.packaging?.duplicates ?? 'AUTO';
+  $('duplicates').value = config.packaging?.duplicates ?? 'ONCE';
   $('cabinets').value = config.packaging?.cabinets ?? 'AUTO';
+  $('remove-pdb').checked = config.packaging?.removePdb === true;
+  $('strip-debug').checked = config.packaging?.stripDebug === true;
   state.banner = missing(config.dialogs.banner);
   state.background = missing(config.dialogs.background);
   state.licenseFile = missing(config.dialogs.licenseFile);
@@ -544,7 +551,7 @@ document.addEventListener('input', event => {
 const FIELD_NAMES = {
   name: 'Name', version: 'Version', manufacturer: 'Manufacturer', upgradeCode: 'Installer UUID', scope: 'Install for',
   arch: 'Architecture', userLocation: 'Location', subdirectory: 'Subfolder', startMenuFolder: 'Start menu folder', zip: 'ZIP file',
-  server: 'Server',
+  server: 'Server', 'packaging.stripDebug': 'Debug symbols', 'packaging.cabinets': 'Cabinets',
 };
 const LIST_NAMES = { shortcuts: 'Start menu entry', environment: 'Environment variable', extras: 'Additional file', dialogs: 'Dialogs' };
 

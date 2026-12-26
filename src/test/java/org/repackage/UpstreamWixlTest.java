@@ -50,7 +50,7 @@ class UpstreamWixlTest extends PackagingTest {
     void separateCabinetsAreDownloadedTogether() throws Exception {
         InstallerConfig config = TestConfigs.with(config(Scope.PER_USER, List.of(),
                 List.of(new EnvironmentVariable("APP_HOME", "x", EnvironmentMode.SET)), List.of(), null, null),
-                new Packaging(null, Cabinets.SEPARATE));
+                new Packaging(null, Cabinets.SEPARATE, false, false));
 
         JsonPath job = build(config, Map.of("zip", zip(Map.of("a.txt", "a", "b/ü.txt", "b"))), false);
 
@@ -72,7 +72,7 @@ class UpstreamWixlTest extends PackagingTest {
         }
 
         JsonPath job = build(TestConfigs.with(config(Scope.PER_USER, List.of(), List.of(), List.of(), null, null),
-                new Packaging(null, Cabinets.SEPARATE)), Map.of("zip", zip(files)), false);
+                new Packaging(null, Cabinets.SEPARATE, false, false)), Map.of("zip", zip(files)), false);
 
         assertEquals("SUCCEEDED", job.getString("status"), () -> job.getString("lines.text"));
         run("unzip", "-q", download(job, "installer.zip").toString(), "-d", directory.toString());
