@@ -40,6 +40,8 @@ for example `REPACKAGE_WORK_DIR`.
 
 ## Users
 
+The default user is `admin` with the password `welcome`. Change it before others can reach the application.
+
 Users, passwords and groups are in `src/main/resources/application.properties`:
 
 ```properties
