@@ -1,64 +1,110 @@
-<section class="panel" id="panel-application" aria-labelledby="application-title">
-  <h2 id="application-title">Application</h2>
-  <div class="panel-body form">
-    <label for="name">Name</label>
-    <input id="name" data-field="name" maxlength="128" required>
-
-    <label for="version">Version</label>
-    <input id="version" data-field="version" placeholder="1.0.0" required>
-
-    <label for="manufacturer">Manufacturer</label>
-    <input id="manufacturer" data-field="manufacturer" maxlength="128" required>
-
-    <label for="upgradeCode">Installer UUID</label>
-    <div class="row">
-      <input id="upgradeCode" data-field="upgradeCode" class="mono grow" value="{upgradeCode}" spellcheck="false" required>
-      <button type="button" id="new-uuid">New</button>
+<section class="card panel" id="panel-application" aria-labelledby="application-title">
+  <div class="card-header"><h2 id="application-title" class="h6 mb-0">Application</h2></div>
+  <div class="card-body">
+    <div class="row gx-2 mb-2">
+      <label for="name" class="col-3 col-form-label col-form-label-sm">Name</label>
+      <div class="col">
+        <input id="name" data-field="name" class="form-control form-control-sm" maxlength="128" required>
+      </div>
     </div>
-    <p class="hint">Keep the UUID (upgrade code) for all versions of the application, so that a new version replaces the old one.</p>
-
-    <span id="scope-label">Install for</span>
-    <div class="row" role="radiogroup" aria-labelledby="scope-label" data-field="scope">
-      <label class="check"><input type="radio" name="scope" value="PER_USER" checked> Current user</label>
-      <label class="check"><input type="radio" name="scope" value="PER_MACHINE"> All users (per machine)</label>
+    <div class="row gx-2 mb-2">
+      <label for="version" class="col-3 col-form-label col-form-label-sm">Version</label>
+      <div class="col">
+        <input id="version" data-field="version" class="form-control form-control-sm" placeholder="1.0.0" required>
+      </div>
     </div>
-
-    <label for="userLocation" data-scope="PER_USER">Location</label>
-    <select id="userLocation" data-field="userLocation" data-scope="PER_USER">
-      <option value="LOCAL">Local application data</option>
-      <option value="ROAMING">Roaming application data</option>
-    </select>
-
-    <label for="arch">Architecture</label>
-    <select id="arch" data-field="arch">
-      <option value="X64" selected>64-bit (x64)</option>
-      <option value="X86">32-bit (x86)</option>
-    </select>
-
-    <label for="subdirectory">Subfolder</label>
-    <input id="subdirectory" data-field="subdirectory" placeholder="Name of the application">
-    <p class="hint">Installs to <code id="location-preview"></code></p>
-
-    <span id="symbols-label">Debug symbols</span>
-    <div class="checks" role="group" aria-labelledby="symbols-label">
-      <label class="check"><input type="checkbox" id="remove-pdb" data-field="packaging.removePdb"> <span>Leave out MSVC debug symbols (<code>.pdb</code>)</span></label>
-      <label class="check"><input type="checkbox" id="strip-debug" data-field="packaging.stripDebug"> <span>Remove them from MinGW programs (<code>strip --strip-debug</code>)</span></label>
+    <div class="row gx-2 mb-2">
+      <label for="manufacturer" class="col-3 col-form-label col-form-label-sm">Manufacturer</label>
+      <div class="col">
+        <input id="manufacturer" data-field="manufacturer" class="form-control form-control-sm" maxlength="128" required>
+      </div>
     </div>
-    <p class="hint">The second option changes <code>.exe</code> and <code>.dll</code> files. Signed files are never changed.</p>
-
-    <label for="duplicates">Identical files</label>
-    <select id="duplicates" data-field="packaging.duplicates">
-      <option value="ONCE" selected>Always store once</option>
-      <option value="AUTO">Store once in large packages</option>
-      <option value="EACH">Store each of them</option>
-    </select>
-
-    <label for="cabinets">Cabinets</label>
-    <select id="cabinets" data-field="packaging.cabinets">
-      <option value="AUTO" selected>In the MSI, unless it gets too large</option>
-      <option value="EMBEDDED">Always in the MSI</option>
-      <option value="SEPARATE">Separate files next to the MSI</option>
-    </select>
-    <p class="hint">Packages with more than 10,000 files or 1 GB are large. Their files are split over several cabinets. If these are separate, the result is a ZIP file, and the MSI only works together with them.</p>
+    <div class="row gx-2 mb-2">
+      <label for="upgradeCode" class="col-3 col-form-label col-form-label-sm">Installer UUID</label>
+      <div class="col">
+        <div class="input-group input-group-sm">
+          <input id="upgradeCode" data-field="upgradeCode" class="form-control font-monospace" value="{upgradeCode}" spellcheck="false" required>
+          <button type="button" id="new-uuid" class="btn btn-outline-secondary">New</button>
+        </div>
+        <small class="form-text text-body-secondary">Keep the UUID (upgrade code) for all versions of the application, so that a new version replaces the old one.</small>
+      </div>
+    </div>
+    <div class="row gx-2 mb-2">
+      <span id="scope-label" class="col-3 col-form-label col-form-label-sm">Install for</span>
+      <div class="col">
+        <div class="pt-1" role="radiogroup" aria-labelledby="scope-label" data-field="scope">
+        <div class="form-check form-check-inline">
+          <input type="radio" class="form-check-input" id="scope-user" name="scope" value="PER_USER" checked>
+          <label class="form-check-label" for="scope-user">Current user</label>
+        </div>
+        <div class="form-check form-check-inline">
+          <input type="radio" class="form-check-input" id="scope-machine" name="scope" value="PER_MACHINE">
+          <label class="form-check-label" for="scope-machine">All users (per machine)</label>
+        </div>
+        </div>
+      </div>
+    </div>
+    <div class="row gx-2 mb-2" data-scope="PER_USER">
+      <label for="userLocation" class="col-3 col-form-label col-form-label-sm">Location</label>
+      <div class="col">
+        <select id="userLocation" data-field="userLocation" class="form-select form-select-sm">
+          <option value="LOCAL">Local application data</option>
+          <option value="ROAMING">Roaming application data</option>
+        </select>
+      </div>
+    </div>
+    <div class="row gx-2 mb-2">
+      <label for="arch" class="col-3 col-form-label col-form-label-sm">Architecture</label>
+      <div class="col">
+        <select id="arch" data-field="arch" class="form-select form-select-sm">
+          <option value="X64" selected>64-bit (x64)</option>
+          <option value="X86">32-bit (x86)</option>
+        </select>
+      </div>
+    </div>
+    <div class="row gx-2 mb-2">
+      <label for="subdirectory" class="col-3 col-form-label col-form-label-sm">Subfolder</label>
+      <div class="col">
+        <input id="subdirectory" data-field="subdirectory" class="form-control form-control-sm" placeholder="Name of the application">
+        <small class="form-text text-body-secondary">Installs to <code id="location-preview"></code></small>
+      </div>
+    </div>
+    <div class="row gx-2 mb-2">
+      <span id="symbols-label" class="col-3 col-form-label col-form-label-sm">Debug symbols</span>
+      <div class="col">
+        <div class="pt-1" role="group" aria-labelledby="symbols-label">
+        <div class="form-check">
+          <input type="checkbox" class="form-check-input" id="remove-pdb" data-field="packaging.removePdb">
+          <label class="form-check-label" for="remove-pdb">Leave out MSVC debug symbols (<code>.pdb</code>)</label>
+        </div>
+        <div class="form-check">
+          <input type="checkbox" class="form-check-input" id="strip-debug" data-field="packaging.stripDebug">
+          <label class="form-check-label" for="strip-debug">Remove them from MinGW programs (<code>strip --strip-debug</code>)</label>
+        </div>
+        </div>
+        <small class="form-text text-body-secondary">The second option changes <code>.exe</code> and <code>.dll</code> files. Signed files are never changed.</small>
+      </div>
+    </div>
+    <div class="row gx-2 mb-2">
+      <label for="duplicates" class="col-3 col-form-label col-form-label-sm">Identical files</label>
+      <div class="col">
+        <select id="duplicates" data-field="packaging.duplicates" class="form-select form-select-sm">
+          <option value="ONCE" selected>Always store once</option>
+          <option value="AUTO">Store once in large packages</option>
+          <option value="EACH">Store each of them</option>
+        </select>
+      </div>
+    </div>
+    <div class="row gx-2 mb-2">
+      <label for="cabinets" class="col-3 col-form-label col-form-label-sm">Cabinets</label>
+      <div class="col">
+        <select id="cabinets" data-field="packaging.cabinets" class="form-select form-select-sm">
+          <option value="AUTO" selected>In the MSI, unless it gets too large</option>
+          <option value="EMBEDDED">Always in the MSI</option>
+          <option value="SEPARATE">Separate files next to the MSI</option>
+        </select>
+        <small class="form-text text-body-secondary">Packages with more than 10,000 files or 1 GB are large. Their files are split over several cabinets. If these are separate, the result is a ZIP file, and the MSI only works together with them.</small>
+      </div>
+    </div>
   </div>
 </section>

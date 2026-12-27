@@ -9,9 +9,12 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.file.Files;
+import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 
 import jakarta.inject.Inject;
 
@@ -86,6 +89,27 @@ class LoginTest {
     @ValueSource(strings = { "/login", "/favicon.svg", "/css/app.css", "/js/theme.js" })
     void loginPageIsPublic(String path) {
         given().redirects().follow(false).get(path).then().statusCode(200);
+    }
+
+    /** The address of Bootstrap contains its version, which is also in pom.xml and application.properties. */
+    @Test
+    void everythingOnTheLoginPageIsPublic() {
+        String page = given().get("/login").then().extract().asString();
+        List<String> paths = Pattern.compile("(?:href|src)=\"(/[^\"]+)\"").matcher(page).results()
+                .map(match -> match.group(1)).distinct().toList();
+
+        assertEquals(4, paths.size(), paths::toString);
+        paths.forEach(path -> given().redirects().follow(false).get(path).then().statusCode(200));
+    }
+
+    @Test
+    void bothPagesUseTheSameVersionOfBootstrap() {
+        Pattern link = Pattern.compile("/webjars/bootstrap/[^\"]+");
+        List<String> links = Stream.of("/login", "/").map(path -> given().cookie(TestLogin.COOKIE, TestLogin.login())
+                .get(path).then().extract().asString()).map(page -> link.matcher(page).results().findFirst()
+                .orElseThrow().group()).distinct().toList();
+
+        assertEquals(1, links.size(), links::toString);
     }
 
     @Test

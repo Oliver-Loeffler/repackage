@@ -11,6 +11,7 @@ const GOALS = {
   BUNDLE: { url: '/api/bundles', label: 'Bundle' },
 };
 const LABELS = { QUEUED: 'Waiting…', RUNNING: 'Building…', SUCCEEDED: 'Succeeded', FAILED: 'Failed' };
+const BADGES = { QUEUED: 'secondary', RUNNING: 'info', SUCCEEDED: 'success', FAILED: 'danger' };
 
 /** The job that is shown. The others continue on the server. */
 let current = null;
@@ -37,8 +38,9 @@ $('job-select').addEventListener('change', event => showJob(event.target.value))
 
 function showStatus(status, text = LABELS[status]) {
   $('build-status').textContent = text;
-  $('build-status').className = `hint status-${status}`;
-  $('build-badge').className = `badge ${status}`;
+  $('build-status').className = `status-${status}`;
+  $('build-badge').textContent = LABELS[status];
+  $('build-badge').className = `badge text-bg-${BADGES[status]}`;
   $('build-badge').hidden = false;
 }
 
@@ -62,9 +64,11 @@ function showArtifacts(id, artifacts) {
     const link = document.createElement('a');
     link.href = `/api/jobs/${id}/files/${artifact.file}`;
     link.download = ''; // stays on the page, even if the server answers with an error
-    link.className = ['setup.msi', 'installer.zip', BUNDLE_FILE].includes(artifact.file) ? 'installer' : '';
+    link.className = ['setup.msi', 'installer.zip', BUNDLE_FILE].includes(artifact.file)
+      ? 'btn btn-primary btn-sm' : 'btn btn-outline-secondary btn-sm';
     link.textContent = `Download ${artifact.downloadName} (${Math.ceil(artifact.size / 1024).toLocaleString('en')} KB)`;
     const item = document.createElement('li');
+    item.className = 'list-inline-item mb-1';
     item.append(link);
     return item;
   }));
@@ -107,8 +111,11 @@ export async function startJob(goal, name, form) {
   reset();
   showStatus('RUNNING', 'Uploading…');
   const showProgress = progress => {
-    $('upload-progress').value = progress;
-    $('upload-percent').textContent = `${Math.floor(100 * progress)} %`;
+    const percent = Math.floor(100 * progress);
+    const bar = $('upload-progress').firstElementChild;
+    bar.style.width = `${percent}%`;
+    bar.textContent = `${percent} %`;
+    $('upload-progress').setAttribute('aria-valuenow', percent);
   };
   const controller = new AbortController();
   $('upload-cancel').onclick = () => controller.abort();

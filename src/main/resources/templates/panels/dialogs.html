@@ -1,48 +1,69 @@
-<section class="panel" aria-labelledby="dialogs-title">
-  <h2 id="dialogs-title">Installer dialogs</h2>
-  <div class="panel-body form">
-    <span>Dialogs</span>
-    <label class="check"><input type="checkbox" id="wizard" checked> Guide the user with a setup wizard</label>
-    <p class="hint">Without the wizard, Windows installs right away and only shows a progress bar.</p>
-
-    <span>Folder</span>
-    <label class="check"><input type="checkbox" id="directory-choice" data-field="dialogs.directoryChoice"> Let the user choose the installation folder</label>
-    <p class="hint">{#if !wixl || wixl.directoryDialog}The folder from the setup is the default. Upgrades keep the folder that the user selected.{#else}The installed <code>wixl</code> {wixl.version} does not have this dialog. Run <code>scripts/build-msitools.sh</code> to get a newer version. A bundle can be saved without it.{/if}</p>
-
-    <label for="banner">Banner image</label>
-    <div class="image-row" data-field="dialogs.banner">
-      <div class="row">
-        <input type="file" id="banner" accept="image/png,image/jpeg,image/gif,image/bmp">
-        <button type="button" class="icon-button" id="banner-clear" aria-label="Use the default banner" title="Use the default">×</button>
-        <span class="hint">493 × 58 pixels, at the top of the inner pages. The text is black, so keep the left side light.</span>
+<section class="card panel" aria-labelledby="dialogs-title">
+  <div class="card-header"><h2 id="dialogs-title" class="h6 mb-0">Installer dialogs</h2></div>
+  <div class="card-body">
+    <div class="dialog-form">
+    <div class="row gx-2 mb-3">
+      <span class="col-sm-3 col-lg-2 col-form-label col-form-label-sm">Dialogs</span>
+      <div class="col">
+        <div class="form-check mt-1">
+          <input type="checkbox" class="form-check-input" id="wizard" checked>
+          <label class="form-check-label" for="wizard">Guide the user with a setup wizard</label>
+        </div>
+        <small class="form-text text-body-secondary">Without the wizard, Windows installs right away and only shows a progress bar.</small>
       </div>
-      <p class="hint" id="banner-note"></p>
-      <img id="banner-preview" class="preview banner-preview" alt="Preview of the banner" hidden>
     </div>
-
-    <label for="background">Background image</label>
-    <div class="image-row" data-field="dialogs.background">
-      <div class="row">
-        <input type="file" id="background" accept="image/png,image/jpeg,image/gif,image/bmp">
-        <button type="button" class="icon-button" id="background-clear" aria-label="Use the default background" title="Use the default">×</button>
-        <span class="hint">493 × 312 pixels, on the first and the last page. The text covers the right two thirds.</span>
+    <div class="row gx-2 mb-3">
+      <span class="col-sm-3 col-lg-2 col-form-label col-form-label-sm">Folder</span>
+      <div class="col">
+        <div class="form-check mt-1">
+          <input type="checkbox" class="form-check-input" id="directory-choice" data-field="dialogs.directoryChoice">
+          <label class="form-check-label" for="directory-choice">Let the user choose the installation folder</label>
+        </div>
+        <small class="form-text text-body-secondary">{#if !wixl || wixl.directoryDialog}The folder from the setup is the default. Upgrades keep the folder that the user selected.{#else}The installed <code>wixl</code> {wixl.version} does not have this dialog. Run <code>scripts/build-msitools.sh</code> to get a newer version. A bundle can be saved without it.{/if}</small>
       </div>
-      <p class="hint" id="background-note"></p>
-      <img id="background-preview" class="preview background-preview" alt="Preview of the background" hidden>
     </div>
-
-    <label for="license-file">License file</label>
-    <div data-field="dialogs.licenseFile">
-      <div class="row">
-        <input type="file" id="license-file" accept=".rtf,.txt,text/plain,application/rtf">
-        <button type="button" class="icon-button" id="license-file-clear" aria-label="Remove the license file" title="Remove">×</button>
-        <span class="hint">RTF or plain text</span>
+    <div class="row gx-2 mb-3">
+      <label for="banner" class="col-sm-3 col-lg-2 col-form-label col-form-label-sm">Banner image</label>
+      <div class="col">
+        <div class="d-flex align-items-center">
+          <input type="file" class="form-control form-control-sm" data-field="dialogs.banner" id="banner" accept="image/png,image/jpeg,image/gif,image/bmp">
+          <button type="button" class="btn-close ms-2" id="banner-clear" aria-label="Use the default banner" title="Use the default"></button>
+        </div>
+        <small class="form-text text-body-secondary">493 × 58 pixels, at the top of the inner pages. The text is black, so keep the left side light.</small>
+        <small class="form-text text-danger" id="banner-note"></small>
+        <img id="banner-preview" class="preview banner-preview" alt="Preview of the banner" hidden>
       </div>
-      <p class="hint" id="license-file-note"></p>
     </div>
-
-    <label for="license-text">or license text</label>
-    <textarea id="license-text" rows="12" class="mono"></textarea>
-    <p class="hint">With a license, the user has to accept it before the installation.</p>
+    <div class="row gx-2 mb-3">
+      <label for="background" class="col-sm-3 col-lg-2 col-form-label col-form-label-sm">Background image</label>
+      <div class="col">
+        <div class="d-flex align-items-center">
+          <input type="file" class="form-control form-control-sm" data-field="dialogs.background" id="background" accept="image/png,image/jpeg,image/gif,image/bmp">
+          <button type="button" class="btn-close ms-2" id="background-clear" aria-label="Use the default background" title="Use the default"></button>
+        </div>
+        <small class="form-text text-body-secondary">493 × 312 pixels, on the first and the last page. The text covers the right two thirds.</small>
+        <small class="form-text text-danger" id="background-note"></small>
+        <img id="background-preview" class="preview background-preview" alt="Preview of the background" hidden>
+      </div>
+    </div>
+    <div class="row gx-2 mb-3">
+      <label for="license-file" class="col-sm-3 col-lg-2 col-form-label col-form-label-sm">License file</label>
+      <div class="col">
+        <div class="d-flex align-items-center">
+          <input type="file" class="form-control form-control-sm" data-field="dialogs.licenseFile" id="license-file" accept=".rtf,.txt,text/plain,application/rtf">
+          <button type="button" class="btn-close ms-2" id="license-file-clear" aria-label="Remove the license file" title="Remove"></button>
+        </div>
+        <small class="form-text text-body-secondary">RTF or plain text</small>
+        <small class="form-text text-danger" id="license-file-note"></small>
+      </div>
+    </div>
+    <div class="row gx-2 mb-0">
+      <label for="license-text" class="col-sm-3 col-lg-2 col-form-label col-form-label-sm">or license text</label>
+      <div class="col">
+        <textarea id="license-text" rows="12" class="form-control form-control-sm font-monospace"></textarea>
+        <small class="form-text text-body-secondary">With a license, the user has to accept it before the installation.</small>
+      </div>
+    </div>
+    </div>
   </div>
 </section>

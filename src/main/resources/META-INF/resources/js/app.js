@@ -74,7 +74,7 @@ function renderZip() {
   const files = entries.filter(e => !isDirectory(e.path));
   const summary = `${files.length.toLocaleString('en')} files, ${formatSize(files.reduce((sum, e) => sum + e.size, 0))} unpacked`;
   $('zip-summary').textContent = file ? summary
-    : fileName ? `Select ${fileName} again (${summary})` : 'No file selected';
+    : fileName ? `Select ${fileName} again (${summary})` : 'Select a ZIP file';
   const root = commonRoot();
   $('strip-root-row').hidden = root === null;
   $('strip-root-name').textContent = root ?? '';
@@ -194,15 +194,16 @@ function renderShortcuts() {
   $('shortcuts').replaceChildren(...state.shortcuts.map((item, i) => {
     const card = clone('shortcut-card');
     const url = item.type === 'URL';
-    card.querySelector('[data-role=title]').textContent = url ? 'Web link' : 'Program or document';
+    const title = url ? 'Web link' : 'Program or document';
+    card.querySelector('[data-role=title]').textContent = title;
+    card.setAttribute('aria-label', title);
     card.querySelector('[data-role=target-label]').textContent = url ? 'Address' : 'File';
     card.querySelectorAll('[data-type]').forEach(e => { e.hidden = e.dataset.type !== item.type; });
     bind(card, item, `shortcuts[${i}]`);
     // Labels need the id of their input to be connected with it.
     card.querySelectorAll('[data-key]').forEach(input => {
       input.id = `shortcut-${i}-${input.dataset.key}`;
-      const label = (input.closest('.row') ?? input).previousElementSibling;
-      label.htmlFor = input.id;
+      input.closest('.row').querySelector('label').htmlFor = input.id;
     });
 
     const target = card.querySelector('[data-key=target]');
@@ -548,13 +549,14 @@ $('save-bundle').addEventListener('click', () => submit('BUNDLE'));
 
 function message(text, error = false) {
   $('message').textContent = text;
-  $('message').style.color = error ? 'var(--error)' : '';
+  $('message').className = error ? 'text-danger-emphasis' : 'text-body-secondary';
 }
 
 function clearProblems() {
   $('problems').hidden = true;
   document.querySelectorAll('[aria-invalid], [data-invalid]').forEach(e => {
     e.removeAttribute('aria-invalid');
+    e.classList.remove('is-invalid');
     delete e.dataset.invalid;
   });
 }
@@ -562,6 +564,7 @@ function clearProblems() {
 // A field is not marked any more as soon as the user changes something in it.
 document.addEventListener('input', event => {
   event.target.removeAttribute('aria-invalid');
+  event.target.classList.remove('is-invalid');
   const group = event.target.closest('[data-invalid]');
   if (group) {
     delete group.dataset.invalid;
@@ -586,11 +589,12 @@ function showProblems(problems) {
     const input = target?.matches('input, select') ? target : target?.querySelector('input');
     if (input && target === input) {
       target.setAttribute('aria-invalid', 'true');
+      target.classList.add('is-invalid');
     } else if (target) {
       target.dataset.invalid = 'true';
     }
     const button = Object.assign(document.createElement('button'), {
-      type: 'button', className: 'link-button', textContent: `${describe(problem.field)}: ${problem.message}`,
+      type: 'button', className: 'btn btn-link btn-sm alert-link p-0 text-start', textContent: `${describe(problem.field)}: ${problem.message}`,
     });
     button.addEventListener('click', () => {
       const view = target?.closest('[role=tabpanel]');
@@ -616,6 +620,7 @@ function selectTab(name) {
   tabs.forEach(tab => {
     const selected = tab.id === `tab-${name}`;
     tab.setAttribute('aria-selected', selected);
+    tab.classList.toggle('active', selected);
     tab.tabIndex = selected ? 0 : -1;
     $(tab.getAttribute('aria-controls')).hidden = !selected;
   });

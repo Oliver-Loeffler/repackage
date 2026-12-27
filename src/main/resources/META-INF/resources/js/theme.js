@@ -7,7 +7,7 @@
   function apply() {
     const stored = localStorage.getItem(KEY);
     const theme = ['dark', 'light'].includes(stored) ? stored : systemTheme();
-    document.documentElement.dataset.theme = theme;
+    document.documentElement.dataset.bsTheme = theme;
     const toggle = document.getElementById('dark-mode');
     if (toggle) {
       toggle.checked = theme === 'dark';

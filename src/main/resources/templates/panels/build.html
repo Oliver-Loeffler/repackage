@@ -1,18 +1,22 @@
-<section class="panel" aria-labelledby="build-title">
-  <h2 id="build-title">Build <span id="build-status" class="hint" role="status">Nothing has been built yet</span></h2>
-  <div class="panel-body build-body">
-    <div id="upload-row" class="row" hidden>
-      <label for="upload-progress">Upload</label>
-      <progress id="upload-progress" class="grow" max="1" value="0"></progress>
-      <span id="upload-percent"></span>
-      <button type="button" id="upload-cancel">Cancel</button>
+<section class="card panel" aria-labelledby="build-title">
+  <div class="card-header">
+    <h2 id="build-title" class="h6 mb-0">Build</h2>
+    <span id="build-status" class="text-body-secondary" role="status">Nothing has been built yet</span>
+  </div>
+  <div class="card-body d-flex flex-column">
+    <div id="upload-row" class="d-flex align-items-center mb-3" hidden>
+      <span id="upload-label">Upload</span>
+      <div id="upload-progress" class="progress flex-grow-1 mx-2" role="progressbar" aria-labelledby="upload-label" aria-valuemin="0" aria-valuemax="100">
+        <div class="progress-bar"></div>
+      </div>
+      <button type="button" id="upload-cancel" class="btn btn-outline-secondary btn-sm">Cancel</button>
     </div>
-    <div id="job-row" class="row" hidden>
-      <label for="job-select">Job</label>
-      <select id="job-select" class="grow"></select>
+    <div id="job-row" class="d-flex align-items-center mb-3" hidden>
+      <label for="job-select" class="mb-0 me-2">Job</label>
+      <select id="job-select" class="form-select form-select-sm"></select>
     </div>
-    <ul id="artifacts" class="artifacts" aria-label="Downloads" hidden></ul>
-    <div id="console" class="console mono" role="log" aria-label="Output of the build" tabindex="0"></div>
-    <p class="hint legend"><span class="line-info">Repackage</span> <span class="line-stdout">stdout</span> <span class="line-stderr">stderr</span></p>
+    <ul id="artifacts" class="list-inline flex-shrink-0 mb-2" aria-label="Downloads" hidden></ul>
+    <div id="console" class="console border rounded font-monospace" role="log" aria-label="Output of the build" tabindex="0"></div>
+    <p class="mt-2 mb-0"><span class="line-info me-3">Repackage</span><span class="me-3">stdout</span><span class="line-stderr">stderr</span></p>
   </div>
 </section>

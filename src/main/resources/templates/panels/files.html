@@ -1,27 +1,26 @@
-<section class="panel" id="panel-files" aria-labelledby="files-title">
-  <h2 id="files-title">Additional files
-    <span class="push-right row">
-      <label class="button">Add files…<input type="file" id="add-files" class="visually-hidden" multiple></label>
-      <label class="button">Add folder…<input type="file" id="add-folder" class="visually-hidden" webkitdirectory></label>
-      <button type="button" id="add-directory">New empty folder</button>
-    </span>
-  </h2>
-  <div class="panel-body">
-    <p id="folder-note" class="note" role="status" hidden></p>
-    <table id="extras" class="grid" hidden>
-      <thead><tr><th>Path in the installation folder</th><th class="w-source">Source</th><th class="w-status">Effect</th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+<section class="card panel" id="panel-files" aria-labelledby="files-title">
+  <div class="card-header">
+    <h2 id="files-title" class="h6 mb-0">Additional files</h2>
+    <label class="btn btn-outline-secondary btn-sm ms-auto">Add files…<input type="file" id="add-files" class="visually-hidden" multiple></label>
+    <label class="btn btn-outline-secondary btn-sm">Add folder…<input type="file" id="add-folder" class="visually-hidden" webkitdirectory></label>
+    <button type="button" id="add-directory" class="btn btn-outline-secondary btn-sm">New empty folder</button>
+  </div>
+  <div class="card-body">
+    <p id="folder-note" class="alert alert-info px-3 py-2" role="status" hidden></p>
+    <table id="extras" class="table table-sm table-borderless" hidden>
+      <thead class="text-body-secondary"><tr><th>Path in the installation folder</th><th class="w-source">Source</th><th class="w-status">Effect</th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
       <tbody></tbody>
     </table>
-    <p class="hint">Change the path to put a file into a subfolder, for example <code>conf/app.properties</code>. A file with the same path as one in the ZIP replaces it.</p>
+    <p class="text-body-secondary mb-0">Change the path to put a file into a subfolder, for example <code>conf/app.properties</code>. A file with the same path as one in the ZIP replaces it.</p>
   </div>
 </section>
 
 <template id="extra-row">
   <tr>
-    <td><input data-key="path" class="mono" aria-label="Path in the installation folder" spellcheck="false"></td>
+    <td><input data-key="path" class="form-control form-control-sm font-monospace" aria-label="Path in the installation folder" spellcheck="false"></td>
     <td><span data-role="source"></span>
-      <label class="button" data-role="reselect" hidden>Select again…<input type="file" class="visually-hidden" data-action="reselect"></label></td>
+      <label class="btn btn-outline-secondary btn-sm" data-role="reselect" hidden>Select again…<input type="file" class="visually-hidden" data-action="reselect"></label></td>
     <td data-role="status"></td>
-    <td><button type="button" class="icon-button" data-action="remove" aria-label="Remove file" title="Remove">×</button></td>
+    <td><button type="button" class="btn-close" data-action="remove" aria-label="Remove file" title="Remove"></button></td>
   </tr>
 </template>

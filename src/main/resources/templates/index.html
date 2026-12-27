@@ -1,52 +1,53 @@
 <!DOCTYPE html>
-<html lang="en" data-theme="dark">
+<html lang="en" data-bs-theme="dark">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="color-scheme" content="dark light">
   <title>Repackage – ZIP to MSI</title>
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/webjars/bootstrap/5.3.8/css/bootstrap.min.css">
   <link rel="stylesheet" href="/css/app.css">
   <script src="/js/theme.js"></script>
   <script type="module" src="/js/app.js"></script>
 </head>
 <body>
-  <header class="toolbar">
-    <h1>Repackage</h1>
-    <label class="zip-picker" data-field="zip">
-      <span>ZIP file</span>
-      <input type="file" id="zip-file" accept=".zip,application/zip">
-    </label>
-    <span id="zip-summary" class="hint" role="status">No file selected</span>
-    <label class="check" id="strip-root-row" hidden>
-      <input type="checkbox" id="strip-root"> Leave out the top-level folder <code id="strip-root-name"></code>
-    </label>
-    <label class="switch push-right" title="Dark mode">
+  <header class="navbar bg-dark" data-bs-theme="dark">
+    <h1 class="navbar-brand m-0"><img src="/favicon.svg" alt="" width="24" height="24" class="align-text-bottom"> Repackage</h1>
+    <input type="file" id="zip-file" data-field="zip" class="form-control form-control-sm" aria-label="ZIP file" title="ZIP file" accept=".zip,application/zip">
+    <span id="zip-summary" class="text-body-secondary" role="status">Select a ZIP file</span>
+    <div class="form-check" id="strip-root-row" hidden>
+      <input type="checkbox" class="form-check-input" id="strip-root">
+      <label class="form-check-label" for="strip-root">Leave out the top-level folder <code id="strip-root-name"></code></label>
+    </div>
+    <div class="theme-switch ms-auto" title="Dark mode">
       <svg viewBox="0 0 16 16" aria-hidden="true"><circle cx="8" cy="8" r="3"/><path d="M8 1v2M8 13v2M1 8h2M13 8h2M3 3l1.5 1.5M11.5 11.5L13 13M3 13l1.5-1.5M11.5 4.5L13 3"/></svg>
-      <input type="checkbox" role="switch" id="dark-mode" aria-label="Dark mode" autocomplete="off">
+      <div class="form-check form-switch">
+        <input type="checkbox" role="switch" class="form-check-input" id="dark-mode" aria-label="Dark mode" autocomplete="off">
+      </div>
       <svg viewBox="0 0 16 16" aria-hidden="true"><path d="M13.5 9.5A6 6 0 0 1 6.5 2.5a6 6 0 1 0 7 7z"/></svg>
-    </label>
-    <form method="post" action="/logout"><button title="Logged in as {user}">Log out</button></form>
+    </div>
+    <form method="post" action="/logout"><button class="btn btn-outline-light btn-sm" title="Logged in as {user}">Log out</button></form>
   </header>
 
   {#if missingTools}
-  <p class="banner warning">Not installed: {#for tool in missingTools}<code>{tool}</code>{#if tool_hasNext}, {/if}{/for}.
+  <p class="alert alert-warning frame">Not installed: {#for tool in missingTools}<code>{tool}</code>{#if tool_hasNext}, {/if}{/for}.
     Install the package <code>msitools</code> (on Debian and Ubuntu also <code>wixl</code>) to build installers.</p>
   {/if}
 
-  <p id="session-ended" class="banner warning" role="alert" hidden>Your session has ended.
-    <a href="/login" target="_blank">Log in again in a new tab</a>, then continue here. All settings and files on this page are kept.</p>
+  <p id="session-ended" class="alert alert-warning frame" role="alert" hidden>Your session has ended.
+    <a href="/login" target="_blank" class="alert-link">Log in again in a new tab</a>, then continue here. All settings and files on this page are kept.</p>
 
-  <nav class="tabs" role="tablist" aria-label="Views">
-    <button type="button" role="tab" id="tab-setup" aria-controls="view-setup" aria-selected="true">Setup</button>
-    <button type="button" role="tab" id="tab-dialogs" aria-controls="view-dialogs" aria-selected="false" tabindex="-1">Dialogs &amp; License</button>
-    <button type="button" role="tab" id="tab-build" aria-controls="view-build" aria-selected="false" tabindex="-1">Build <span id="build-badge" class="badge" hidden></span></button>
+  <nav class="nav nav-tabs px-3 pt-2" role="tablist" aria-label="Views">
+    <button type="button" class="nav-link active" role="tab" id="tab-setup" aria-controls="view-setup" aria-selected="true">Setup</button>
+    <button type="button" class="nav-link" role="tab" id="tab-dialogs" aria-controls="view-dialogs" aria-selected="false" tabindex="-1">Dialogs &amp; License</button>
+    <button type="button" class="nav-link" role="tab" id="tab-build" aria-controls="view-build" aria-selected="false" tabindex="-1">Build <span id="build-badge" class="badge" hidden></span></button>
   </nav>
 
-  <section id="problems" class="banner error" role="alert" hidden>
-    <button type="button" id="problems-close" class="icon-button" aria-label="Close">×</button>
+  <section id="problems" class="alert alert-danger alert-dismissible frame" role="alert" hidden>
+    <button type="button" id="problems-close" class="btn-close" aria-label="Close"></button>
     <strong>This has to be corrected first:</strong>
-    <ul id="problems-list"></ul>
+    <ul id="problems-list" class="mb-0 ps-4"></ul>
   </section>
 
   <main>
@@ -59,18 +60,18 @@
     <div role="tabpanel" id="view-dialogs" class="page" aria-labelledby="tab-dialogs" hidden>
       {#include panels/dialogs /}
     </div>
-    <div role="tabpanel" id="view-build" class="page build" aria-labelledby="tab-build" hidden>
+    <div role="tabpanel" id="view-build" class="page" aria-labelledby="tab-build" hidden>
       {#include panels/build /}
     </div>
   </main>
 
-  <footer class="button-bar">
+  <footer class="button-bar border-top">
     <input type="file" id="open-file" accept=".wxs" hidden>
-    <button type="button" id="open">Open configuration…</button>
-    <button type="button" id="save">Save configuration</button>
-    <button type="button" id="save-bundle" title="All files, the main.wxs and the instructions to build the MSI by hand">Save bundle</button>
-    <span id="message" class="hint" role="status"></span>
-    <button type="button" id="submit" class="primary push-right">Submit and build</button>
+    <button type="button" id="open" class="btn btn-outline-secondary btn-sm">Open configuration…</button>
+    <button type="button" id="save" class="btn btn-outline-secondary btn-sm">Save configuration</button>
+    <button type="button" id="save-bundle" class="btn btn-outline-secondary btn-sm" title="All files, the main.wxs and the instructions to build the MSI by hand">Save bundle</button>
+    <span id="message" class="text-body-secondary" role="status"></span>
+    <button type="button" id="submit" class="btn btn-primary btn-sm ms-auto">Submit and build</button>
   </footer>
 
   <datalist id="package-files"></datalist>
