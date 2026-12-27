@@ -11,9 +11,9 @@ import java.nio.charset.Charset;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Iterator;
 
+import javax.imageio.IIOException;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReader;
 import javax.imageio.stream.ImageInputStream;
@@ -34,7 +34,7 @@ final class Assets {
     /** Scales an image to the size of the dialog element and saves it as BMP. */
     static void convertImage(Path source, String name, Path target, int width, int height)
             throws IOException, PackagingException {
-        BufferedImage image = readImage(source, name);
+        BufferedImage image = readImage(source, name, "PNG, JPEG, GIF or BMP");
         BufferedImage result = new BufferedImage(width, height, BufferedImage.TYPE_3BYTE_BGR);
         Graphics2D graphics = result.createGraphics();
         graphics.setColor(Color.WHITE);
@@ -49,11 +49,12 @@ final class Assets {
         }
     }
 
-    private static BufferedImage readImage(Path source, String name) throws IOException, PackagingException {
+    /** @param formats those that are recommended to the user if this one is not supported */
+    static BufferedImage readImage(Path source, String name, String formats) throws IOException, PackagingException {
         try (ImageInputStream stream = ImageIO.createImageInputStream(source.toFile())) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(stream);
             if (!readers.hasNext()) {
-                throw new PackagingException("\"" + name + "\" is not a supported image, use PNG, JPEG, GIF or BMP");
+                throw new PackagingException("\"" + name + "\" is not a supported image, use " + formats);
             }
             ImageReader reader = readers.next();
             try {
@@ -62,22 +63,12 @@ final class Assets {
                     throw new PackagingException("The image \"" + name + "\" is too large");
                 }
                 return reader.read(0);
+            } catch (IIOException e) {
+                throw new PackagingException("The image \"" + name + "\" cannot be read: " + e.getMessage(), e);
             } finally {
                 reader.dispose();
             }
         }
-    }
-
-    static void copyIcon(Path source, String name, Path target) throws IOException, PackagingException {
-        byte[] header;
-        try (var stream = Files.newInputStream(source)) {
-            header = stream.readNBytes(4);
-        }
-        if (header.length < 4 || header[0] != 0 || header[1] != 0 || header[2] != 1 || header[3] != 0) {
-            throw new PackagingException("\"" + name + "\" is not an icon in the ICO format");
-        }
-        Files.createDirectories(target.getParent());
-        Files.copy(source, target, StandardCopyOption.REPLACE_EXISTING);
     }
 
     /** RTF files are used as they are, other files are treated as plain text. */

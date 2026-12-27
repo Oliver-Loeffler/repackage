@@ -63,9 +63,14 @@ public class WixGenerator {
         return template.data("wix", new Builder(config, payload, layout).build()).render();
     }
 
-    /** Where the uploaded icon of a start menu entry is expected. */
-    public static String uploadedIcon(int shortcutIndex) {
+    /** Where the icon of a start menu entry is expected if it was uploaded or created from an image. */
+    public static String preparedIcon(int shortcutIndex) {
         return "assets/shortcut-" + shortcutIndex + ".ico";
+    }
+
+    /** Where the contents of a file are, which may be stored under the name of another one. */
+    public static String payloadPath(PayloadFile file, FileLayout layout) {
+        return PAYLOAD_DIRECTORY + "/" + layout.originalOf(file).orElse(file).path();
     }
 
     private final class Builder {
@@ -267,13 +272,13 @@ public class WixGenerator {
         private String iconId(InstallerConfig.Shortcut shortcut, int index) {
             String source;
             if (shortcut.iconUpload() != null) {
-                source = uploadedIcon(index);
+                source = preparedIcon(index);
             } else if (!shortcut.iconPath().isEmpty()) {
                 Optional<PayloadFile> file = payload.file(shortcut.iconPath());
                 if (file.isEmpty()) {
                     return null; // wixl would fail, the default icon is better if the ZIP is not known yet
                 }
-                source = PAYLOAD_DIRECTORY + "/" + layout.originalOf(file.get()).orElse(file.get()).path();
+                source = shortcut.usesIcoFile() ? payloadPath(file.get(), layout) : preparedIcon(index);
             } else {
                 return null;
             }

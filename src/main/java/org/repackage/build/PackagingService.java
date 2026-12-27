@@ -52,18 +52,20 @@ public class PackagingService {
     private final WorkDirectory workDirectory;
     private final MsiTools tools;
     private final SymbolStripper stripper;
+    private final IconConverter icons;
     private final WixGenerator generator;
     private final BundleWriter bundleWriter;
     private final ExecutorService executor;
     private final Map<String, Job> jobs = new ConcurrentHashMap<>();
 
     public PackagingService(PackagingConfig settings, WorkDirectory workDirectory, MsiTools tools,
-            SymbolStripper stripper, WixGenerator generator, BundleWriter bundleWriter) {
+            SymbolStripper stripper, IconConverter icons, WixGenerator generator, BundleWriter bundleWriter) {
         this.bundleWriter = bundleWriter;
         this.settings = settings;
         this.workDirectory = workDirectory;
         this.tools = tools;
         this.stripper = stripper;
+        this.icons = icons;
         this.generator = generator;
         this.executor = Executors.newFixedThreadPool(settings.maxConcurrentBuilds(),
                 Thread.ofPlatform().name("packaging-", 0).factory());
@@ -85,6 +87,7 @@ public class PackagingService {
         boolean bundle = goal == Job.Goal.BUNDLE;
         List<Problem> problems = new ArrayList<>(ConfigValidator.validate(config, payload, bundle && !hasZip));
         stripper.problem(config).ifPresent(problems::add);
+        problems.addAll(icons.problems(config));
         if (!bundle) {
             // A bundle may be built on another system, so these tools do not matter for it.
             problems.addAll(tools.problems(config, payload));
@@ -213,6 +216,7 @@ public class PackagingService {
                     + (layout.embedded() ? ", as a part of the MSI" : ", as separate files"));
         }
 
+        prepareIcons(job, config, payload, layout, uploads);
         List<String> options = convertAssets(config, uploads, job.sources(), log);
 
         log.info("Generating main.wxs");
@@ -253,6 +257,29 @@ public class PackagingService {
         }
     }
 
+    private void prepareIcons(Job job, InstallerConfig config, Payload payload, FileLayout layout,
+            Map<String, Path> uploads) throws IOException, PackagingException, InterruptedException {
+        for (int i = 0; i < config.shortcuts().size(); i++) {
+            Shortcut shortcut = config.shortcuts().get(i);
+            Path source;
+            String name;
+            if (shortcut.iconUpload() != null) {
+                name = shortcut.iconUpload().fileName();
+                source = Unpacker.upload(uploads, shortcut.iconUpload().key(), name);
+            } else {
+                Optional<PayloadFile> file = payload.file(shortcut.iconPath());
+                if (shortcut.usesIcoFile() || file.isEmpty()) {
+                    continue;
+                }
+                name = file.get().path();
+                source = job.sources().resolve(WixGenerator.payloadPath(file.get(), layout));
+            }
+            icons.convert(source, name, job.sources().resolve(WixGenerator.preparedIcon(i)), job.temporary(),
+                    job.log());
+            workDirectory.delete(job.temporary());
+        }
+    }
+
     /**
      * wixl searches the files for its dialogs in the current directory first. Later versions also have variables for
      * them, which older ones ignore.
@@ -262,14 +289,6 @@ public class PackagingService {
     private static List<String> convertAssets(InstallerConfig config, Map<String, Path> uploads, Path sources,
             JobLog log) throws IOException, PackagingException {
         List<String> options = new ArrayList<>();
-        for (int i = 0; i < config.shortcuts().size(); i++) {
-            Shortcut shortcut = config.shortcuts().get(i);
-            if (shortcut.iconUpload() != null) {
-                String name = shortcut.iconUpload().fileName();
-                Assets.copyIcon(Unpacker.upload(uploads, shortcut.iconUpload().key(), name), name,
-                        sources.resolve(WixGenerator.uploadedIcon(i)));
-            }
-        }
         Dialogs dialogs = config.dialogs();
         if (!dialogs.wizard()) {
             return options;

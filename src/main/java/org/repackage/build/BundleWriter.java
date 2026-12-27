@@ -15,6 +15,7 @@ import org.repackage.config.InstallerConfig;
 import org.repackage.config.InstallerConfig.Dialogs;
 import org.repackage.config.InstallerConfig.Upload;
 import org.repackage.wix.FileLayout;
+import org.repackage.wix.WixGenerator;
 
 import io.quarkus.qute.Location;
 import io.quarkus.qute.Template;
@@ -66,6 +67,14 @@ class BundleWriter {
         copyOriginal("banner", dialogs.banner(), uploads, originals);
         copyOriginal("background", dialogs.background(), uploads, originals);
         copyOriginal("license", dialogs.licenseFile(), uploads, originals);
+        for (int i = 0; i < config.shortcuts().size(); i++) {
+            Upload icon = config.shortcuts().get(i).iconUpload();
+            // Icons that were not converted are already there.
+            if (icon != null && uploads.containsKey(icon.key()) && Files.mismatch(uploads.get(icon.key()),
+                    job.sources().resolve(WixGenerator.preparedIcon(i))) >= 0) {
+                copyOriginal("shortcut-" + i, icon, uploads, originals);
+            }
+        }
 
         Archives.zip(job.sources(), job.baseName(), job.bundleFile(), true, Set.of(SCRIPT, TOOLS_SCRIPT));
     }

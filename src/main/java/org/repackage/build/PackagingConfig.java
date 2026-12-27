@@ -32,4 +32,7 @@ public interface PackagingConfig {
 
     /** Removes debug information from Windows programs. */
     Optional<String> strip();
+
+    /** Reads SVG images. */
+    Optional<String> rsvgConvert();
 }

@@ -9,6 +9,9 @@ generates a `main.wxs` in the format of the WiX Toolset 3 and builds it with `wi
 - Java 25
 - msitools: `dnf install msitools`, or `apt install wixl msitools`
 - `strip` from binutils, only to [remove debug symbols](#debug-symbols) from MinGW programs
+- `rsvg-convert`, only for [icons](#icons) from SVG images: `dnf install librsvg2-tools`, or `apt install librsvg2-bin`
+
+[Container](#container) has a complete example for Rocky Linux.
 
 ### Newer version of wixl
 
@@ -37,6 +40,38 @@ java -jar target/quarkus-app/quarkus-run.jar  # run the result
 Everything needs a [login](#users). The application only listens on localhost unless `QUARKUS_HTTP_HOST` is set, because it
 sends passwords without encryption. The other settings are described in `src/main/resources/application.properties`; each one can be set as an environment variable,
 for example `REPACKAGE_WORK_DIR`.
+
+## Container
+
+This image for Rocky Linux 10 has everything, including the [newer `wixl`](#newer-version-of-wixl). Run `mvn package`
+first, and then `podman build -t repackage -f Containerfile .` (or `docker build`) in the directory of the project:
+
+```dockerfile
+FROM docker.io/rockylinux/rockylinux:10 AS msitools
+RUN dnf -y install dnf-plugins-core && dnf config-manager --set-enabled crb && dnf -y install \
+    git-core meson ninja-build gcc vala bison perl-interpreter gettext glib2-devel gobject-introspection-devel \
+    libgsf-devel libgcab1-devel libxml2-devel
+COPY scripts/build-msitools.sh /
+RUN sh /build-msitools.sh --native --prefix /opt/msitools
+
+FROM docker.io/rockylinux/rockylinux:10
+RUN dnf -y install java-25-openjdk-headless libgsf libgcab1 libxml2 binutils librsvg2-tools && dnf clean all
+COPY --from=msitools /opt/msitools /opt/msitools
+COPY target/quarkus-app /opt/repackage
+# Without a UTF-8 locale, files with names like "ü.txt" cannot be stored.
+ENV LC_ALL=C.UTF-8 REPACKAGE_MSITOOLS_HOME=/opt/msitools QUARKUS_HTTP_HOST=0.0.0.0
+EXPOSE 8080
+CMD ["java", "-jar", "/opt/repackage/quarkus-run.jar"]
+```
+
+`podman run -p 127.0.0.1:8080:8080 -v repackage:/var/tmp/repackage repackage` starts it. The volume is for the uploads and
+results, which can need a lot of space. Change the [password](#users) before others can reach it, and use a proxy with HTTPS.
+
+Older versions of Rocky Linux have these limits:
+
+- **Rocky Linux 9** has all packages, `msitools` 0.102 is in EPEL. This `wixl` stops with an error if there are
+  environment variables ("unhandled child Component node Environment"), and the newer one cannot be built there.
+- **Rocky Linux 8** does not have a package for Java 25 either, and its `rsvg-convert` is [too old](#icons) for some images.
 
 ## Users
 
@@ -87,6 +122,26 @@ that are selected at that time and a `README.txt` with the commands that build t
 The browser downloads it as soon as it is complete. It also works if no ZIP file is selected.
 
 If there are several jobs, the tab *Build* has a list to switch between them.
+
+## Icons
+
+The icon of a start menu entry can be uploaded, or be a file of the package. SVG, PNG and JPEG images are converted to a
+Windows icon with 128, 96, 64, 48, 32, 24 and 16 pixels, without the sizes that are larger than the image. Transparency
+is kept, and images that are not square are centered. ICO files are used as they are.
+
+ImageMagick is not needed. PNG and JPEG images are converted in Java. SVG images are drawn by `rsvg-convert` from librsvg:
+ImageMagick 7.1.2 painted semi-transparent colors like `rgba(…)` black in a test and left out shadows. Without
+`rsvg-convert`, everything else still works. An SVG image cannot load other files, only images that are embedded in it.
+Texts in it look different if their font is not installed on the server, so better convert them to paths.
+
+The package `librsvg2-tools` is in the AppStream repository of Rocky Linux. 344 icons of applications gave these results,
+compared with version 2.63:
+
+| Rocky Linux | Version | Differences |
+|---|---|---|
+| 10 | 2.57.1 | only the fonts of texts |
+| 9 | 2.50.7 | only the fonts of texts |
+| 8 | 2.42.7 | several icons are wrong: no CSS variables, and no `href` without `xlink:` |
 
 ## Large packages
 

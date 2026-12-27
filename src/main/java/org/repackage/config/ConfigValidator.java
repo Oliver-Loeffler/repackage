@@ -19,6 +19,7 @@ import org.repackage.config.InstallerConfig.ShortcutType;
 public final class ConfigValidator {
 
     private static final Pattern VERSION = Pattern.compile("(\\d{1,5})\\.(\\d{1,5})(?:\\.(\\d{1,5}))?(?:\\.(\\d{1,5}))?");
+    private static final Pattern ICON = Pattern.compile("(?i)\\.(ico|svg|png|jpe?g)$");
     private static final Pattern UUID = Pattern.compile("[0-9A-F]{8}(-[0-9A-F]{4}){3}-[0-9A-F]{12}");
     private static final Pattern VARIABLE_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_.()-]*");
     private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}\\x{FFFE}\\x{FFFF}\\p{Cs}]");
@@ -114,8 +115,8 @@ public final class ConfigValidator {
                 }
             }
             if (shortcut.iconUpload() == null && !shortcut.iconPath().isEmpty()) {
-                if (!shortcut.iconPath().toLowerCase(Locale.ROOT).endsWith(".ico")) {
-                    add(field + "iconPath", "must be an .ico file");
+                if (!ICON.matcher(shortcut.iconPath()).find()) {
+                    add(field + "iconPath", "must be an ICO, SVG, PNG or JPEG file");
                 } else {
                     checkInstalledFile(field + "iconPath", shortcut.iconPath());
                 }

@@ -253,6 +253,37 @@ class PackagingTest {
     }
 
     @Test
+    void createsIconsFromImages() throws Exception {
+        assumeWixl();
+        InstallerConfig config = config(Scope.PER_USER,
+                List.of(new Shortcut("Upload", ShortcutType.FILE, "app.exe", "", "", "", new Upload("icon", "Lo go.png")),
+                        new Shortcut("Package", ShortcutType.FILE, "app.exe", "", "", "z/Copy.PNG", null),
+                        new Shortcut("Icon", ShortcutType.FILE, "app.exe", "", "", "", new Upload("ico", "i.ico"))),
+                List.of(), List.of(), null, null);
+        byte[] ico = { 0, 0, 1, 0, 0, 0 };
+        // The second image is only stored under the name of the first one.
+        Map<String, byte[]> files = Map.of("zip", zipBytes(Map.of("app.exe", new byte[1], "a/image.png", png(),
+                "z/Copy.PNG", png())), "icon", png(), "ico", ico);
+
+        JsonPath job = run("/api/bundles", config, files, false);
+        Path bundle = unpackBundle(job);
+
+        assertTrue(job.getString("lines.text").contains("Converting Lo go.png to an icon with 48, 32, 24, 16 pixels"));
+        assertFalse(Files.exists(bundle.resolve("payload/z/Copy.PNG")));
+        byte[] converted = Files.readAllBytes(bundle.resolve("assets/shortcut-0.ico"));
+        assertEquals(4, converted[4]);
+        assertArrayEquals(converted, Files.readAllBytes(bundle.resolve("assets/shortcut-1.ico")));
+        assertArrayEquals(ico, Files.readAllBytes(bundle.resolve("assets/shortcut-2.ico")));
+        assertArrayEquals(png(), Files.readAllBytes(bundle.resolve("originals/shortcut-0-Lo_go.png")));
+        assertFalse(Files.exists(bundle.resolve("originals/shortcut-2-i.ico")));
+        run("sh", bundle.resolve("build.sh").toString());
+        // Not with table(), because msiinfo would write the icons into the current directory.
+        assertEquals(3, run("msiinfo", "streams", bundle.resolve("setup.msi").toString()).lines()
+                .filter(name -> name.startsWith("Icon.")).count());
+        assertTrue(table(bundle.resolve("setup.msi"), "Shortcut").stream().noneMatch(row -> row[9].isEmpty()));
+    }
+
+    @Test
     void storesIdenticalFilesOnce() throws Exception {
         assumeWixl();
         InstallerConfig config = TestConfigs.with(config(Scope.PER_USER,

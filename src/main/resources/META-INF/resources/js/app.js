@@ -90,7 +90,10 @@ function renderSuggestions() {
   const sorted = [...paths.values()].sort((a, b) => rank(a) - rank(b) || compare(a, b));
   const options = list => list.slice(0, 2000).map(path => new Option('', path));
   $('package-files').replaceChildren(...options(sorted));
-  $('package-icons').replaceChildren(...options(sorted.filter(path => /\.ico$/i.test(path))));
+  // Real icons first, packages may have many other images.
+  const icon = path => /\.ico$/i.test(path);
+  const images = sorted.filter(path => /\.(svg|png|jpe?g)$/i.test(path));
+  $('package-icons').replaceChildren(...options([...sorted.filter(icon), ...images]));
 }
 
 $('zip-file').addEventListener('change', async event => {
@@ -223,7 +226,7 @@ function renderShortcuts() {
       const upload = item.icon;
       icon.readOnly = upload !== null;
       icon.value = upload ? (upload.file ? `Upload: ${upload.fileName}` : `Select ${upload.fileName} again`) : item.iconPath;
-      icon.placeholder = url ? 'Default icon, or an .ico file of the package' : 'Icon of the file, or an .ico file of the package';
+      icon.placeholder = url ? 'Default icon, or an image of the package' : 'Icon of the file, or an image of the package';
     };
     showIcon();
     card.querySelector('[data-action=icon]').addEventListener('change', event => {

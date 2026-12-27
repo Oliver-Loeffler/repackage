@@ -56,7 +56,5 @@ class AssetsTest {
 
         assertThrows(PackagingException.class,
                 () -> Assets.convertImage(source, "text.png", directory.resolve("x.bmp"), 1, 1));
-        assertThrows(PackagingException.class,
-                () -> Assets.copyIcon(source, "text.png", directory.resolve("x.ico")));
     }
 }

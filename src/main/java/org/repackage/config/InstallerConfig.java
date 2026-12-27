@@ -1,6 +1,7 @@
 package org.repackage.config;
 
 import java.util.List;
+import java.util.Locale;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
@@ -65,8 +66,8 @@ public record InstallerConfig(
 
     /**
      * @param target path inside the installation directory, or the address for {@link ShortcutType#URL}
-     * @param iconPath path of an .ico file inside the installation directory
-     * @param iconUpload an uploaded .ico file, takes precedence over {@code iconPath}
+     * @param iconPath path of an icon or image inside the installation directory
+     * @param iconUpload an uploaded icon or image, takes precedence over {@code iconPath}
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Shortcut(String name, ShortcutType type, String target, String arguments, String description,
@@ -78,6 +79,11 @@ public record InstallerConfig(
             arguments = trim(arguments);
             description = trim(description);
             iconPath = trim(iconPath);
+        }
+
+        /** Whether the file at {@link #iconPath} can be used directly. Images have to be converted. */
+        public boolean usesIcoFile() {
+            return iconPath.toLowerCase(Locale.ROOT).endsWith(".ico");
         }
     }
 
