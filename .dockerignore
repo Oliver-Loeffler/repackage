@@ -1,0 +1,4 @@
+# Only what the Containerfile copies. Podman reads this file as well.
+*
+!scripts/build-msitools.sh
+!target/quarkus-app

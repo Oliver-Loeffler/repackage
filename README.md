@@ -11,7 +11,7 @@ generates a `main.wxs` in the format of the WiX Toolset 3 and builds it with `wi
 - `strip` from binutils, only to [remove debug symbols](#debug-symbols) from MinGW programs
 - `rsvg-convert`, only for [icons](#icons) from SVG images: `dnf install librsvg2-tools`, or `apt install librsvg2-bin`
 
-[Container](#container) has a complete example for Rocky Linux.
+The [Containerfile](#container) has all of them.
 
 ### Newer version of wixl
 
@@ -43,29 +43,19 @@ for example `REPACKAGE_WORK_DIR`.
 
 ## Container
 
-This image for Rocky Linux 10 has everything, including the [newer `wixl`](#newer-version-of-wixl). Run `mvn package`
-first, and then `podman build -t repackage -f Containerfile .` (or `docker build`) in the directory of the project:
+The [Containerfile](Containerfile) creates an image with Rocky Linux 10 and everything that is needed, including the
+[newer `wixl`](#newer-version-of-wixl) and `rsvg-convert` for [icons](#icons). Run this in the directory of the project:
 
-```dockerfile
-FROM docker.io/rockylinux/rockylinux:10 AS msitools
-RUN dnf -y install dnf-plugins-core && dnf config-manager --set-enabled crb && dnf -y install \
-    git-core meson ninja-build gcc vala bison perl-interpreter gettext glib2-devel gobject-introspection-devel \
-    libgsf-devel libgcab1-devel libxml2-devel
-COPY scripts/build-msitools.sh /
-RUN sh /build-msitools.sh --native --prefix /opt/msitools
-
-FROM docker.io/rockylinux/rockylinux:10
-RUN dnf -y install java-25-openjdk-headless libgsf libgcab1 libxml2 binutils librsvg2-tools && dnf clean all
-COPY --from=msitools /opt/msitools /opt/msitools
-COPY target/quarkus-app /opt/repackage
-# Without a UTF-8 locale, files with names like "ü.txt" cannot be stored.
-ENV LC_ALL=C.UTF-8 REPACKAGE_MSITOOLS_HOME=/opt/msitools QUARKUS_HTTP_HOST=0.0.0.0
-EXPOSE 8080
-CMD ["java", "-jar", "/opt/repackage/quarkus-run.jar"]
+```shell
+mvn package
+podman build -t repackage .
+podman run -p 127.0.0.1:8080:8080 -v repackage:/var/tmp/repackage repackage
 ```
 
-`podman run -p 127.0.0.1:8080:8080 -v repackage:/var/tmp/repackage repackage` starts it. The volume is for the uploads and
-results, which can need a lot of space. Change the [password](#users) before others can reach it, and use a proxy with HTTPS.
+With Docker, the second command is `docker build -t repackage -f Containerfile .`, and the third one is the same.
+
+The volume is for the uploads and results, which can need a lot of space. Change the [password](#users) before others can
+reach the application, and use a proxy with HTTPS.
 
 Older versions of Rocky Linux have these limits:
 
