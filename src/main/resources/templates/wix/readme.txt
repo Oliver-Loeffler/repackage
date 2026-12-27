@@ -56,8 +56,10 @@ they change nothing.
 
 Contents
 --------
-  main.wxs     Definition of the installer. It can also be opened in Repackage with
-               "Open configuration".
+  main.wxs     Definition of the installer.
+  {configFile}
+               The settings of Repackage. It can read them with "Open configuration".
+               The build does not use them.
   payload/     The files that are installed. New files have to be added to main.wxs.
 {#if copies}
                Files with the same content are only contained once. The others are

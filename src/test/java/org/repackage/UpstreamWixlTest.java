@@ -11,7 +11,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 import org.junit.jupiter.api.BeforeAll;
@@ -63,7 +62,7 @@ class UpstreamWixlTest extends PackagingTest {
         assertEquals(2, cabinetFiles(installer.resolve("cab1.cab")));
     }
 
-    /** More files than one cabinet is used for, more components than a feature can have, and a long configuration. */
+    /** More files than one cabinet is used for, and more components than a feature can have. */
     @Test
     void largePackageHasSeveralCabinetsAndFeatures() throws Exception {
         Map<String, String> files = new LinkedHashMap<>();
@@ -88,12 +87,6 @@ class UpstreamWixlTest extends PackagingTest {
                 .collect(Collectors.groupingBy(row -> row[0], Collectors.counting()));
         assertEquals(table(msi, "Component").size(), components.values().stream().mapToLong(n -> n).sum());
         assertTrue(components.values().stream().allMatch(n -> n <= 1600), components.toString());
-
-        // The same as in app.js.
-        String config = Pattern.compile("<!--repackage-config\\r?\\n([\\s\\S]*?)\\r?\\n-->")
-                .matcher(Files.readString(download(job, "main.wxs"))).results().map(part -> part.group(1))
-                .collect(Collectors.joining());
-        assertEquals(31_500, json.readValue(config, InstallerConfig.class).zip().entries().size());
     }
 
     private static int cabinetFiles(Path cabinet) throws Exception {

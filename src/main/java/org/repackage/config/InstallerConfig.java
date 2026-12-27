@@ -5,8 +5,8 @@ import java.util.List;
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 /**
- * Everything the user enters in the front end. The same structure is embedded as JSON into the generated main.wxs, so a
- * saved main.wxs can be opened again.
+ * Everything the user enters in the front end. A saved configuration is this structure as JSON, see
+ * {@link FileNames#configuration} for its name.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record InstallerConfig(

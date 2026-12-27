@@ -31,6 +31,11 @@ public final class WindowsPath {
         return String.join("/", segments(path));
     }
 
+    /** Whether Windows uses the name for a device. */
+    static boolean isReserved(String name) {
+        return RESERVED.matcher(name).matches();
+    }
+
     /** Describes what is wrong with the name of a file or directory. */
     public static Optional<String> problemWithName(String name) {
         if (name.isEmpty()) {
@@ -45,7 +50,7 @@ public final class WindowsPath {
         if (name.endsWith(".") || name.endsWith(" ")) {
             return Optional.of("\"" + name + "\" must not end with a dot or a space");
         }
-        if (RESERVED.matcher(name).matches()) {
+        if (isReserved(name)) {
             return Optional.of("\"" + name + "\" is a reserved name on Windows");
         }
         if (name.length() > 255) {

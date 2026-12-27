@@ -73,10 +73,4 @@ class FileLayoutTest {
 
         assertEquals(once, FileLayout.storesOnce(config, Payload.of(config)));
     }
-
-    @Test
-    void splitsCommentsBetweenCharacters() {
-        assertEquals(List.of("ab", "c", "\uD83D\uDE00", "d"), WixGenerator.splitComment("abc\uD83D\uDE00d", 2));
-        assertEquals(List.of(""), WixGenerator.splitComment("", 2));
-    }
 }

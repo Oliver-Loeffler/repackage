@@ -66,8 +66,8 @@ class LoginTest {
 
     /** A redirect would look like a successful answer to the scripts of the page. */
     @ParameterizedTest
-    @CsvSource({ "GET,/api/jobs/x", "GET,/api/jobs/x/files/setup.msi", "POST,/api/validate", "POST,/api/wxs",
-            "POST,//api/wxs", "GET,/api/unknown" })
+    @CsvSource({ "GET,/api/jobs/x", "GET,/api/jobs/x/files/setup.msi", "POST,/api/validate", "POST,/api/configuration",
+            "POST,//api/configuration", "GET,/api/unknown" })
     void requestsOfScriptsNeedLogin(String method, String path) {
         given().redirects().follow(false).urlEncodingEnabled(false).contentType(ContentType.JSON).request(method, path)
                 .then().statusCode(401).header("Location", (String) null);

@@ -67,7 +67,7 @@ class DiskSpaceTest {
 
     @Test
     void severeErrorDoesNotLeaveFiles() throws Exception {
-        QuarkusMock.installMockForType(new WixGenerator(null, null) {
+        QuarkusMock.installMockForType(new WixGenerator(null) {
             @Override
             public String generate(InstallerConfig config, Payload payload, FileLayout layout) {
                 throw new OutOfMemoryError("simulated");

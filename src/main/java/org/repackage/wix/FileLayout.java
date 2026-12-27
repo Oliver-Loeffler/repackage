@@ -62,12 +62,6 @@ public final class FileLayout {
         this.originals = originals;
     }
 
-    /** The layout for a payload whose contents are not known yet. */
-    public static FileLayout preview(InstallerConfig config, Payload payload) {
-        return of(config, payload, payload.files().stream().map(f -> new StoredFile(f, f.size(), f.size())).toList(),
-                Map.of(), true);
-    }
-
     /**
      * @param stored the files with different contents
      * @param originals for the path of each other file the stored one with the same content

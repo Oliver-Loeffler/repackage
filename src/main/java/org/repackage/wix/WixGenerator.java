@@ -40,7 +40,6 @@ import org.repackage.wix.WixDocument.Variable;
 
 import io.quarkus.qute.Location;
 import io.quarkus.qute.Template;
-import tools.jackson.databind.json.JsonMapper;
 
 /** Creates the main.wxs. File names in it are relative to the directory of the main.wxs. */
 @ApplicationScoped
@@ -50,18 +49,14 @@ public class WixGenerator {
 
     /** Windows allows 1600 components for each feature. */
     private static final int FEATURE_COMPONENTS = 1000;
-    /** libxml2, which wixl uses, does not accept comments with more than 10 million bytes. */
-    private static final int COMMENT_LENGTH = 1_000_000;
 
     private static final String INSTALL_DIRECTORY = "INSTALLDIR";
     private static final String MENU_DIRECTORY = "MENUDIR";
 
     private final Template template;
-    private final JsonMapper json;
 
-    public WixGenerator(@Location("wix/main.xml") Template template, JsonMapper json) {
+    public WixGenerator(@Location("wix/main.xml") Template template) {
         this.template = template;
-        this.json = json;
     }
 
     public String generate(InstallerConfig config, Payload payload, FileLayout layout) {
@@ -115,8 +110,7 @@ public class WixGenerator {
                     IntStream.rangeClosed(1, layout.cabinetCount())
                             .mapToObj(i -> new Media(i, FileLayout.cabinetName(i), layout.embedded() ? "yes" : "no"))
                             .toList(),
-                    split(componentIds, FEATURE_COMPONENTS),
-                    splitComment(commentSafe(json.writeValueAsString(config)), COMMENT_LENGTH));
+                    split(componentIds, FEATURE_COMPONENTS));
         }
 
         private String baseDirectory() {
@@ -326,22 +320,6 @@ public class WixGenerator {
         return list.stream().gather(Gatherers.windowFixed(size)).toList();
     }
 
-    /** The parts are joined again when the file is opened. */
-    static List<String> splitComment(String text, int length) {
-        List<String> parts = new ArrayList<>();
-        int start = 0;
-        while (text.length() - start > length) {
-            int end = start + length;
-            if (Character.isHighSurrogate(text.charAt(end - 1))) {
-                end--;
-            }
-            parts.add(text.substring(start, end));
-            start = end;
-        }
-        parts.add(text.substring(start));
-        return parts;
-    }
-
     private static String part(EnvironmentMode mode) {
         return switch (mode) {
             case SET -> "all";
@@ -374,24 +352,5 @@ public class WixGenerator {
     /** A dollar sign introduces a preprocessor variable, and wixl drops it if it does not. */
     private static String text(String text) {
         return text.replace("$", "$(var.Dollar)");
-    }
-
-    /** The JSON is stored in an XML comment, which must not contain two dashes or characters that XML does not allow. */
-    static String commentSafe(String json) {
-        StringBuilder result = new StringBuilder(json.length());
-        for (int i = 0; i < json.length(); i++) {
-            char c = json.charAt(i);
-            boolean pair = Character.isHighSurrogate(c) && i + 1 < json.length()
-                    && Character.isLowSurrogate(json.charAt(i + 1));
-            if (pair) {
-                result.append(c).append(json.charAt(++i));
-            } else if (c == '-' && i + 1 < json.length() && json.charAt(i + 1) == '-' || Character.isSurrogate(c)
-                    || c == '\uFFFE' || c == '\uFFFF') {
-                result.append(String.format("\\u%04x", (int) c));
-            } else {
-                result.append(c);
-            }
-        }
-        return result.toString();
     }
 }

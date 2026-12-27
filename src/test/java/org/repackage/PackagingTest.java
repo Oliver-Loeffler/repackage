@@ -2,6 +2,7 @@ package org.repackage;
 
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
+import static org.hamcrest.Matchers.endsWith;
 import static org.hamcrest.Matchers.hasItem;
 import static org.hamcrest.Matchers.is;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
@@ -21,8 +22,6 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
-import java.util.regex.Matcher;
-import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 import java.util.zip.ZipEntry;
 import java.util.zip.ZipOutputStream;
@@ -93,20 +92,18 @@ class PackagingTest {
                 List.of(new EnvironmentVariable("OPTS", "--a -->\"<&$x", EnvironmentMode.SET)), List.of(),
                 new Dialogs(true, false, null, null, "Line 1\nLine --- 2", null), TestConfigs.zip(true, "app/a.txt"));
 
-        String wxs = given().contentType("application/json").body(json.writeValueAsString(config)).post("/api/wxs")
-                .then().statusCode(200).header("Content-Disposition", containsString("main.wxs")).extract().asString();
+        byte[] saved = given().contentType("application/json").body(json.writeValueAsString(config))
+                .post("/api/configuration").then().statusCode(200).contentType("application/json")
+                .header("Content-Disposition", endsWith("filename*=UTF-8''My-App-1.2.3.repackage.json")).extract()
+                .asByteArray();
 
-        // The same expression as in app.js.
-        Matcher matcher = Pattern.compile("<!--repackage-config\\r?\\n([\\s\\S]*?)\\r?\\n-->").matcher(wxs);
-        assertTrue(matcher.find(), wxs);
-        assertEquals(config, json.readValue(matcher.group(1), InstallerConfig.class));
-        javax.xml.parsers.DocumentBuilderFactory.newInstance().newDocumentBuilder()
-                .parse(new org.xml.sax.InputSource(new java.io.StringReader(wxs)));
+        assertEquals(config, json.readValue(saved, InstallerConfig.class));
     }
 
     @Test
     void savesIncompleteConfiguration() {
-        given().contentType("application/json").body("{}").post("/api/wxs").then().statusCode(200);
+        given().contentType("application/json").body("{}").post("/api/configuration").then().statusCode(200)
+                .header("Content-Disposition", containsString("\"installer.repackage.json\""));
         given().contentType("application/json").body("{}").post("/api/validate").then().statusCode(200)
                 .body("problems.field", hasItem("version"));
     }
@@ -211,6 +208,17 @@ class PackagingTest {
                 Files.readAllBytes(bundle.resolve("originals/banner-b_n.png")));
         assertTrue(Files.exists(bundle.resolve("originals/background-bg.png")));
         assertTrue(Files.exists(bundle.resolve("ui/bitmaps/dlgbmp.bmp")));
+
+        // The settings are only in the JSON file, with the files of the uploaded ZIP.
+        String configFile = "My-App-1.2.3.repackage.json";
+        InstallerConfig saved = json.readValue(bundle.resolve(configFile).toFile(), InstallerConfig.class);
+        assertEquals(Set.of("app/bin/app.exe", "app/A$B.class"),
+                saved.zip().entries().stream().map(ZipItem::path).collect(Collectors.toSet()));
+        assertEquals(config.shortcuts(), saved.shortcuts());
+        assertEquals(config.extras(), saved.extras());
+        assertEquals(config.dialogs(), saved.dialogs());
+        assertTrue(Files.readString(bundle.resolve("README.txt")).contains("\n  " + configFile + "\n"));
+        assertFalse(Files.readString(bundle.resolve("main.wxs")).contains("upgradeCode"));
 
         // The commands in the README are the same as in the script.
         String script = Files.readString(bundle.resolve("build.sh"));
@@ -374,9 +382,9 @@ class PackagingTest {
 
     @Test
     void acceptsConfigurationsWithoutNewSettings() {
-        given().contentType("application/json").body("{\"packaging\":{\"cabinets\":\"AUTO\"}}").post("/api/wxs").then()
-                .statusCode(200).body(containsString("\"stripDebug\":false"))
-                .body(containsString("\"duplicates\":\"ONCE\""));
+        given().contentType("application/json").body("{\"packaging\":{\"cabinets\":\"AUTO\"}}")
+                .post("/api/configuration").then().statusCode(200).body("packaging.stripDebug", is(false))
+                .body("packaging.duplicates", is("ONCE"));
     }
 
     @Test

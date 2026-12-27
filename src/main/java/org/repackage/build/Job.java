@@ -7,6 +7,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
+import org.repackage.config.FileNames;
 import org.repackage.config.InstallerConfig;
 
 /** One packaging run and its directory. */
@@ -115,8 +116,7 @@ public final class Job {
 
     /** Name, version and architecture in a form that is safe for file names. */
     String baseName() {
-        String architecture = config.arch().name().toLowerCase();
-        return (config.name() + "-" + config.version() + "-" + architecture).replaceAll("[^\\p{L}\\p{N}._-]+", "-");
+        return FileNames.base(config.name(), config.version(), config.arch().name().toLowerCase());
     }
 
     /** The installer or bundle is only offered if the job succeeded, the other files as soon as they exist. */

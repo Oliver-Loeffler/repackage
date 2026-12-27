@@ -471,15 +471,37 @@ async function post(url, config) {
 $('save').addEventListener('click', async () => {
   try {
     const { config } = collect();
-    const blob = await (await post('/api/wxs', config)).blob();
-    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: 'main.wxs' });
+    const response = await post('/api/configuration', config);
+    // The server creates the name, because a bundle contains a file with the same one.
+    const name = decodeURIComponent(response.headers.get('Content-Disposition').match(/filename\*=UTF-8''([^;]+)/)[1]);
+    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await response.blob()), download: name });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-    message('Saved as main.wxs. The selected files are not part of it.');
+    message(`Saved as ${name}. The selected files are not part of it.`);
   } catch (e) {
     message(`Cannot save: ${e.message}`, true);
   }
 });
+
+/** Only checks what is needed to fill in the form. The settings themselves are validated before a build. */
+function isConfiguration(config) {
+  return typeof config?.upgradeCode === 'string' && Array.isArray(config.zip?.entries)
+    && typeof config.dialogs === 'object' && config.dialogs !== null
+    && [config.shortcuts, config.environment, config.extras].every(Array.isArray);
+}
+
+function parseConfiguration(text) {
+  let config = null;
+  try {
+    config = JSON.parse(text);
+  } catch {
+    // Not JSON at all, the message is the same.
+  }
+  if (!isConfiguration(config)) {
+    throw new Error('it is not a configuration of Repackage (*.repackage.json)');
+  }
+  return config;
+}
 
 $('open').addEventListener('click', () => $('open-file').click());
 $('open-file').addEventListener('change', async event => {
@@ -488,13 +510,8 @@ $('open-file').addEventListener('change', async event => {
   if (!file) {
     return;
   }
-  // Long configurations are split into several comments.
-  const parts = [...(await file.text()).matchAll(/<!--repackage-config\r?\n([\s\S]*?)\r?\n-->/g)].map(match => match[1]);
   try {
-    if (parts.length === 0) {
-      throw new Error('it was not saved by this application');
-    }
-    apply(JSON.parse(parts.join('')));
+    apply(parseConfiguration(await file.text()));
     clearProblems();
     message(`Opened ${file.name}. Select the files again before you submit it.`);
   } catch (e) {

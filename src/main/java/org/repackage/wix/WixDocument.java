@@ -16,8 +16,7 @@ public record WixDocument(
         List<Directory> directories,
         List<Icon> icons,
         List<Media> media,
-        List<List<String>> features,
-        List<String> configJson) {
+        List<List<String>> features) {
 
     /** A directory and its components; the parent is either listed before or one of the predefined folders. */
     public record Directory(String id, String parentId, String name, List<Component> components) {

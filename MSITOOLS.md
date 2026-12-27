@@ -181,12 +181,6 @@ the source:
 </InstallExecuteSequence>
 ```
 
-## Long comments
-
-`wixl` reads its sources with libxml2, which does not accept comments with more than 10 million bytes ("Comment too big
-found"). Repackage stores its settings and the list of files in a comment of the `main.wxs`, so it splits this into parts
-with one million characters.
-
 ## Environment variables stay after an uninstall
 
 `wixl` 0.106.73 interprets the attribute `Permanent` of `Environment` the wrong way round. Variables with

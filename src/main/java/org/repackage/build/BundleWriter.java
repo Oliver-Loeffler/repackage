@@ -10,6 +10,7 @@ import java.util.Set;
 
 import jakarta.enterprise.context.ApplicationScoped;
 
+import org.repackage.config.FileNames;
 import org.repackage.config.InstallerConfig;
 import org.repackage.config.InstallerConfig.Dialogs;
 import org.repackage.config.InstallerConfig.Upload;
@@ -17,6 +18,7 @@ import org.repackage.wix.FileLayout;
 
 import io.quarkus.qute.Location;
 import io.quarkus.qute.Template;
+import tools.jackson.databind.json.JsonMapper;
 
 /** Packs the sources of an installer and the instructions to build it into a ZIP file. */
 @ApplicationScoped
@@ -28,10 +30,13 @@ class BundleWriter {
 
     private final Template script;
     private final Template readme;
+    private final JsonMapper json;
 
-    BundleWriter(@Location("wix/build.txt") Template script, @Location("wix/readme.txt") Template readme) {
+    BundleWriter(@Location("wix/build.txt") Template script, @Location("wix/readme.txt") Template readme,
+            JsonMapper json) {
         this.script = script;
         this.readme = readme;
+        this.json = json;
     }
 
     /** Expects that the directory with the sources is complete. */
@@ -41,8 +46,10 @@ class BundleWriter {
         List<String> commands = BuildCommands.create("wixl", "msibuild", config, options, OUTPUT).stream()
                 .map(BuildCommands::toShell).toList();
         Files.writeString(job.sources().resolve(SCRIPT), script.data("commands", commands, "output", OUTPUT).render());
+        String configFile = FileNames.configuration(config);
+        Files.write(job.sources().resolve(configFile), json.writerWithDefaultPrettyPrinter().writeValueAsBytes(config));
         Files.writeString(job.sources().resolve("README.txt"), readme
-                .data("config", config, "commands", commands, "output", OUTPUT)
+                .data("config", config, "commands", commands, "output", OUTPUT, "configFile", configFile)
                 .data("directoryChoice", config.dialogs().choosesDirectory())
                 .data("severalCabinets", severalCabinets).data("separate", !layout.embedded())
                 .data("copies", layout.hasCopies())

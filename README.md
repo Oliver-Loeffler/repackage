@@ -78,12 +78,13 @@ Repackage is restarted. If other computers need access, run it behind a proxy wi
 3. `WixGenerator` fills the Qute template `templates/wix/main.xml`.
 4. `PackagingService` runs `wixl` in the background, repairs and verifies the result. The tab *Build* shows the output.
 
-*Save configuration* downloads the `main.wxs`. All settings are stored in a comment at its end, so *Open configuration*
-can read it again. The selected files are not part of it and have to be selected again.
+*Save configuration* downloads all settings as `<name>-<version>.repackage.json`, and *Open configuration* reads such a
+file. The selected files are not part of it and have to be selected again. Characters that are not safe in file names
+are replaced, for example `My App` 1.2.3 is saved as `My-App-1.2.3.repackage.json`.
 
-*Save bundle* runs in the background, too. The result is a ZIP with the `main.wxs`, all files that are selected at that
-time and a `README.txt` with the commands that build the MSI from it (or run `sh build.sh`). The browser downloads it as
-soon as it is complete. It also works if no ZIP file is selected.
+*Save bundle* runs in the background, too. The result is a ZIP with the `main.wxs`, the configuration, all files
+that are selected at that time and a `README.txt` with the commands that build the MSI from it (or run `sh build.sh`).
+The browser downloads it as soon as it is complete. It also works if no ZIP file is selected.
 
 If there are several jobs, the tab *Build* has a list to switch between them.
 
@@ -165,5 +166,5 @@ Uploads and jobs are stored in `repackage.work-dir`, by default `/var/tmp/repack
   It can also be set without the wizard: `msiexec /i setup.msi INSTALLDIR=D:\Example /qn`.
 - The MSI is not signed. Use for example `osslsigncode` to do that.
 - `wixl` 0.106 inverts `Permanent` of environment variables, so they would stay after an uninstall. The application
-  corrects that in the finished MSI. A bundle has the commands for that, too. If you only run `wixl` with a saved
+  corrects that in the finished MSI. A bundle has the commands for that, too. If you only run `wixl` with a downloaded
   `main.wxs`, this correction is missing. [MSITOOLS.md](MSITOOLS.md) describes this and other problems of `wixl`.

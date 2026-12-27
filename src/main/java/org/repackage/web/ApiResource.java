@@ -29,11 +29,10 @@ import org.repackage.build.Job;
 import org.repackage.build.Job.Artifact;
 import org.repackage.build.JobLog;
 import org.repackage.build.PackagingService;
+import org.repackage.config.FileNames;
 import org.repackage.config.InstallerConfig;
 import org.repackage.config.Payload;
 import org.repackage.config.Problem;
-import org.repackage.wix.FileLayout;
-import org.repackage.wix.WixGenerator;
 
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
@@ -57,12 +56,10 @@ public class ApiResource {
     }
 
     private final PackagingService packaging;
-    private final WixGenerator generator;
     private final JsonMapper json;
 
-    ApiResource(PackagingService packaging, WixGenerator generator, JsonMapper json) {
+    ApiResource(PackagingService packaging, JsonMapper json) {
         this.packaging = packaging;
-        this.generator = generator;
         this.json = json;
     }
 
@@ -83,15 +80,13 @@ public class ApiResource {
         return new Problems(problems);
     }
 
-    /** The configuration as main.wxs. It can be saved at any time, so this accepts an incomplete configuration. */
+    /** The file for "Save configuration". This is possible at any time, so it accepts an incomplete configuration. */
     @POST
-    @jakarta.ws.rs.Path("/wxs")
+    @jakarta.ws.rs.Path("/configuration")
     @Consumes(MediaType.APPLICATION_JSON)
-    @Produces(MediaType.APPLICATION_XML)
-    public Response wxs(InstallerConfig config) {
-        Payload payload = Payload.of(config);
-        return Response.ok(generator.generate(config, payload, FileLayout.preview(config, payload)))
-                .header(HttpHeaders.CONTENT_DISPOSITION, attachment("main.wxs")).build();
+    public Response configuration(InstallerConfig config) {
+        return Response.ok(json.writerWithDefaultPrettyPrinter().writeValueAsBytes(config))
+                .header(HttpHeaders.CONTENT_DISPOSITION, attachment(FileNames.configuration(config))).build();
     }
 
     @POST
