@@ -298,7 +298,23 @@ function addFiles(event) {
 }
 
 $('add-files').addEventListener('change', addFiles);
-$('add-folder').addEventListener('change', addFiles);
+
+function folderNote(text) {
+  $('folder-note').textContent = text;
+  $('folder-note').hidden = !text;
+}
+
+// Browsers ask for a confirmation, and the Enter key means "Cancel". Firefox does not tell the page about that, Chromium
+// reports a selection without files. So without this note nothing seems to happen.
+$('add-folder').addEventListener('click', () => folderNote('Select a folder. The dialog may not show the files in it. '
+  + 'Then the browser asks whether to upload them: confirm that with a click, because the Enter key means "Cancel".'));
+$('add-folder').addEventListener('cancel', () => folderNote(''));
+$('add-folder').addEventListener('change', event => {
+  const { files } = event.target;
+  folderNote(files.length === 0 ? 'No files were added. The folder is empty, or the upload was not confirmed.'
+    : `Added ${files.length.toLocaleString('en')} file${files.length === 1 ? '' : 's'} from the folder "${files[0].webkitRelativePath.split('/')[0]}".`);
+  addFiles(event);
+});
 $('add-directory').addEventListener('click', () => {
   state.extras.push({ path: '', directory: true, size: 0 });
   renderExtras();

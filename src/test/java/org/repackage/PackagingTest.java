@@ -35,6 +35,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.api.io.TempDir;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.repackage.build.MsiTools;
 import org.repackage.build.PackagingConfig;
@@ -75,6 +76,15 @@ class PackagingTest {
     @Test
     void servesThePage() {
         given().get("/").then().statusCode(200).body(containsString("Installer UUID"), containsString("[INSTALLDIR]"));
+    }
+
+    /** Otherwise the page could get scripts that do not belong to it after an update. */
+    @ParameterizedTest
+    @ValueSource(strings = { "/js/app.js", "/css/app.css" })
+    void browsersAskForNewScripts(String path) {
+        String modified = given().get(path).then().statusCode(200).header("Cache-Control", "no-cache").extract()
+                .header("Last-Modified");
+        given().header("If-Modified-Since", modified).get(path).then().statusCode(304);
     }
 
     @Test
