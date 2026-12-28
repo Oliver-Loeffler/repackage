@@ -39,6 +39,7 @@ import net.raumzeitfalle.repackage.wix.WixDocument.Copy;
 import net.raumzeitfalle.repackage.wix.WixDocument.Directory;
 import net.raumzeitfalle.repackage.wix.WixDocument.Execution;
 import net.raumzeitfalle.repackage.wix.WixDocument.File;
+import net.raumzeitfalle.repackage.wix.WixDocument.Font;
 import net.raumzeitfalle.repackage.wix.WixDocument.Icon;
 import net.raumzeitfalle.repackage.wix.WixDocument.Media;
 import net.raumzeitfalle.repackage.wix.WixDocument.Shortcut;
@@ -52,6 +53,11 @@ import io.quarkus.qute.Template;
 public class WixGenerator {
 
     public static final String PAYLOAD_DIRECTORY = "payload";
+    public static final String FONTS_DIRECTORY = "fonts";
+    /** The table with the fonts of the MSI, which wixl cannot create. */
+    public static final String FONT_TABLE = "Font.idt";
+    /** Where Windows has the fonts for all users. */
+    public static final String FONT_DIRECTORY = "FontsFolder";
 
     /** Windows allows 1600 components for each feature. */
     private static final int FEATURE_COMPONENTS = 1000;
@@ -70,8 +76,19 @@ public class WixGenerator {
         this.template = template;
     }
 
-    public String generate(InstallerConfig config, Payload payload, FileLayout layout) {
-        return template.data("wix", new Builder(config, payload, layout).build()).render();
+    /** @param fontNames the names of the fonts by their files */
+    public String generate(InstallerConfig config, Payload payload, FileLayout layout, Map<String, String> fontNames) {
+        return template.data("wix", new Builder(config, payload, layout, fontNames).build()).render();
+    }
+
+    /** The contents of the {@link #FONT_TABLE}. Windows reads the names from the fonts if they are not in the table. */
+    public static String fontTable(Payload payload) {
+        return payload.fonts().stream().map(font -> fontId(font) + "\t\r\n")
+                .collect(Collectors.joining("", "File_\tFontTitle\r\ns72\tS128\r\nFont\tFile_\r\n", ""));
+    }
+
+    private static String fontId(PayloadFile font) {
+        return id("fnt", font.path());
     }
 
     /** Where an icon is expected if it was uploaded or created from an image. */
@@ -94,16 +111,18 @@ public class WixGenerator {
         private final InstallerConfig config;
         private final Payload payload;
         private final FileLayout layout;
+        private final Map<String, String> fontNames;
         private final Map<String, Icon> icons = new LinkedHashMap<>();
         private final List<Directory> directories = new ArrayList<>();
         private final List<String> componentIds = new ArrayList<>();
         /** Makes the component GUIDs unique for the application and its location, but the same for each version. */
         private final String guidPrefix;
 
-        Builder(InstallerConfig config, Payload payload, FileLayout layout) {
+        Builder(InstallerConfig config, Payload payload, FileLayout layout, Map<String, String> fontNames) {
             this.config = config;
             this.payload = payload;
             this.layout = layout;
+            this.fontNames = fontNames;
             this.guidPrefix = String.join("|", config.upgradeCode(), baseDirectory(),
                     WindowsPath.normalize(config.effectiveSubdirectory()).toLowerCase(Locale.ROOT));
         }
@@ -121,6 +140,8 @@ public class WixGenerator {
             }
             createParentDirectories();
             directories.forEach(directory -> directory.components().forEach(c -> componentIds.add(c.id())));
+            List<Font> fonts = fonts();
+            fonts.forEach(font -> componentIds.add(font.componentId()));
             return new WixDocument(
                     config,
                     text(config.name()),
@@ -136,6 +157,7 @@ public class WixGenerator {
                             .toList(),
                     executions(),
                     cleanup(),
+                    fonts,
                     split(componentIds, FEATURE_COMPONENTS));
         }
 
@@ -272,6 +294,23 @@ public class WixGenerator {
             return id("fil", file.path());
         }
 
+        private List<Font> fonts() {
+            Set<String> titles = new HashSet<>();
+            return payload.fonts().stream().map(font -> new Font(id("cmpFont", font.path()),
+                    guid("font:" + lower(font.path())),
+                    new File(fontId(font), text(font.path()), text(FONTS_DIRECTORY + "/" + font.path()), 1),
+                    config.perMachine() ? null : fontTitle(fontNames.get(font.path()), titles))).toList();
+        }
+
+        /** The name of the registry value, like Windows creates it. Two fonts can have the same name. */
+        private static String fontTitle(String name, Set<String> titles) {
+            String title = name + " (TrueType)";
+            for (int i = 2; !titles.add(lower(title)); i++) {
+                title = name + " " + i + " (TrueType)";
+            }
+            return text(FormattedText.literal(title));
+        }
+
         private Component emptyDirectoryComponent(String path) {
             return registryComponent(directoryId(path), true, List.of(), List.of());
         }
@@ -402,6 +441,7 @@ public class WixGenerator {
             config.environment().forEach(v -> all.append(v.name()).append(v.value()));
             payload.files().forEach(f -> all.append(f.path()));
             payload.directories().forEach(all::append);
+            payload.fonts().forEach(font -> all.append(font.path()).append(fontNames.get(font.path())));
             return encoder.canEncode(all) ? "1252" : "65001";
         }
     }

@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -341,12 +342,16 @@ public class PackagingService {
                     + (layout.embedded() ? ", as a part of the MSI" : ", as separate files"));
         }
 
+        Map<String, String> fontNames = prepareFonts(job, payload, uploads);
         prepareIcons(job, config, payload, layout, uploads);
         List<String> options = convertAssets(config, uploads, job.sources(), log);
 
         log.info("Generating main.wxs");
-        Files.writeString(job.wxsFile(), generator.generate(config, payload, layout));
+        Files.writeString(job.wxsFile(), generator.generate(config, payload, layout, fontNames));
         Files.copy(job.wxsFile(), job.sources().resolve("main.wxs"));
+        if (config.usesFontTable()) {
+            Files.writeString(job.sources().resolve(WixGenerator.FONT_TABLE), WixGenerator.fontTable(payload));
+        }
 
         if (job.goal() == Job.Goal.BUNDLE) {
             if (!uploads.containsKey(ZIP_KEY)) {
@@ -364,7 +369,10 @@ public class PackagingService {
             log.info("$ " + BuildCommands.toShell(command));
             runTool(job, line -> log.add(Stream.STDOUT, line), command);
         }
-        verify(job, msi, layout, payload.files().size());
+        verify(job, msi, layout, payload.files().size() + payload.fonts().size());
+        if (config.usesFontTable() && countRows(job, msi, "Font") != payload.fonts().size()) {
+            throw new PackagingException("The installer does not register all fonts");
+        }
         String checksum = Checksum.sha256(msi);
         log.info("SHA256 of " + job.msiName() + ": " + checksum);
         Files.writeString(job.checksumFile(), Checksum.line(checksum, job.msiName()));
@@ -384,6 +392,27 @@ public class PackagingService {
                     problem -> job.log().add(Stream.STDERR, problem.field() + ": " + problem.message()));
             throw new PackagingException("The configuration does not match the uploaded files");
         }
+    }
+
+    /** @return the names of the fonts by their files */
+    private static Map<String, String> prepareFonts(Job job, Payload payload, Map<String, Path> uploads)
+            throws IOException, PackagingException, InterruptedException {
+        Unpacker unpacker = new Unpacker(null, uploads, job.sources().resolve(WixGenerator.FONTS_DIRECTORY));
+        Map<String, String> names = new HashMap<>();
+        Map<String, String> files = new HashMap<>();
+        for (PayloadFile font : payload.fonts()) {
+            Interruptible.check();
+            String file = font.path();
+            String name = FontFile.fullName(unpacker.add(font), file)
+                    .orElseGet(() -> file.substring(0, file.lastIndexOf('.')));
+            job.log().info("Adding the font " + name + " (" + file + ")");
+            String other = files.putIfAbsent(name, file);
+            if (other != null) {
+                job.log().info("Note: " + other + " has the same name, so programs may only offer one of them");
+            }
+            names.put(file, name);
+        }
+        return names;
     }
 
     private void prepareIcons(Job job, InstallerConfig config, Payload payload, FileLayout layout,

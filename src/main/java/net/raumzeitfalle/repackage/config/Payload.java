@@ -8,15 +8,17 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.TreeMap;
+import java.util.stream.Stream;
 
 import net.raumzeitfalle.repackage.config.InstallerConfig.ExtraItem;
+import net.raumzeitfalle.repackage.config.InstallerConfig.Font;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Shortcut;
 import net.raumzeitfalle.repackage.config.InstallerConfig.ShortcutType;
 import net.raumzeitfalle.repackage.config.InstallerConfig.ZipItem;
 
 /**
  * The files and directories below the installation directory: the contents of the ZIP, overlaid with the extra files, plus
- * one .url file for each web link. Paths are compared like Windows does, ignoring case.
+ * one .url file for each web link. The fonts for Windows are separate, because they are installed somewhere else. Paths are compared like Windows does, ignoring case.
  */
 public final class Payload {
 
@@ -50,6 +52,7 @@ public final class Payload {
 
     private final TreeMap<String, PayloadFile> files = new TreeMap<>();
     private final TreeMap<String, String> directories = new TreeMap<>();
+    private final TreeMap<String, PayloadFile> fonts = new TreeMap<>();
     private final List<Problem> problems = new ArrayList<>();
 
     private Payload() {
@@ -60,6 +63,7 @@ public final class Payload {
         Payload payload = new Payload();
         payload.addZip(config.zip().entries(), config.zip().stripRoot());
         payload.addExtras(config.extras());
+        payload.addFonts(config.fonts());
         payload.addLinks(config.shortcuts());
         payload.checkConflicts();
         payload.checkFileSizes();
@@ -71,6 +75,7 @@ public final class Payload {
         Payload payload = new Payload();
         payload.files.putAll(files);
         payload.directories.putAll(directories);
+        payload.fonts.putAll(fonts);
         payload.problems.addAll(problems);
         paths.forEach(path -> payload.files.remove(key(path)));
         return payload;
@@ -83,6 +88,15 @@ public final class Payload {
 
     public Collection<PayloadFile> files() {
         return files.values();
+    }
+
+    /** The fonts for Windows. They are not in the installation directory, so their path is only a file name. */
+    public Collection<PayloadFile> fonts() {
+        return fonts.values();
+    }
+
+    public boolean isEmpty() {
+        return files.isEmpty() && fonts.isEmpty();
     }
 
     public Optional<PayloadFile> file(String path) {
@@ -99,7 +113,7 @@ public final class Payload {
     }
 
     public long totalSize() {
-        return files.values().stream().mapToLong(PayloadFile::size).sum();
+        return Stream.concat(files.values().stream(), fonts.values().stream()).mapToLong(PayloadFile::size).sum();
     }
 
     /** The top-level directory if everything in the ZIP is inside of it. */
@@ -165,6 +179,24 @@ public final class Payload {
             if (previous != null && previous.source() instanceof Source.FromUpload) {
                 problems.add(new Problem("extras[" + i + "].path", "\"" + path + "\" is added more than once"));
             }
+        }
+    }
+
+    private void addFonts(List<Font> fonts) {
+        for (int i = 0; i < fonts.size(); i++) {
+            Font font = fonts.get(i);
+            String name = font.fileName();
+            Optional<String> problem = WindowsPath.problemWithName(name);
+            if (problem.isEmpty() && !key(name).endsWith(".ttf")) {
+                problem = Optional.of("\"" + name + "\" must be a .ttf file");
+            }
+            String uploadKey = font.upload() == null ? "" : font.upload().key();
+            if (problem.isEmpty() && this.fonts.putIfAbsent(key(name),
+                    new PayloadFile(name, font.size(), new Source.FromUpload(uploadKey))) != null) {
+                problem = Optional.of("\"" + name + "\" is added more than once");
+            }
+            String field = "fonts[" + i + "]";
+            problem.ifPresent(message -> problems.add(new Problem(field, message)));
         }
     }
 

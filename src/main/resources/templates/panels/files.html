@@ -4,6 +4,17 @@
     <label class="btn btn-outline-secondary btn-sm ms-auto">Add files…<input type="file" id="add-files" class="visually-hidden" multiple></label>
     <label class="btn btn-outline-secondary btn-sm">Add folder…<input type="file" id="add-folder" class="visually-hidden" webkitdirectory></label>
     <button type="button" id="add-directory" class="btn btn-outline-secondary btn-sm">New empty folder</button>
+    <div class="dropdown">
+      <button type="button" id="add-font" class="btn btn-outline-secondary btn-sm dropdown-toggle" data-bs-toggle="dropdown" aria-expanded="false">Add font</button>
+      <ul class="dropdown-menu dropdown-menu-end" aria-labelledby="add-font">
+        <li><button type="button" class="dropdown-item" data-opens="font-files">Font files…</button></li>
+        <li><button type="button" class="dropdown-item" data-opens="font-folder">Folder with fonts…</button></li>
+        <li><button type="button" class="dropdown-item" data-opens="font-zip">ZIP file with fonts…</button></li>
+      </ul>
+      <input type="file" id="font-files" accept=".ttf" multiple hidden>
+      <input type="file" id="font-folder" webkitdirectory hidden>
+      <input type="file" id="font-zip" accept=".zip" hidden>
+    </div>
   </div>
   <div class="card-body">
     <p id="folder-note" class="alert alert-info px-3 py-2" role="status" hidden></p>
@@ -12,8 +23,26 @@
       <tbody></tbody>
     </table>
     <p class="text-body-secondary mb-0">Change the path to put a file into a subfolder, for example <code>conf/app.properties</code>. A file with the same path as one in the ZIP replaces it.</p>
+    <div id="fonts" class="mt-3" hidden>
+      <table class="table table-sm table-borderless">
+        <thead class="text-body-secondary"><tr><th>Font for Windows</th><th class="w-source">Source</th><th class="w-status">Effect</th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody></tbody>
+      </table>
+      <p class="text-body-secondary mb-0" data-scope="PER_MACHINE">Fonts are installed in Windows for all users, not in the installation folder.</p>
+      <p class="text-body-secondary mb-0" data-scope="PER_USER">Fonts are installed in Windows for the current user, not in the installation folder. This needs Windows 10 version 1809 or later, and some programs only find them after the next sign-in. Install for <em>All users</em> to avoid that.</p>
+    </div>
   </div>
 </section>
+
+<template id="font-row">
+  <tr>
+    <td data-role="name"></td>
+    <td><span data-role="source"></span>
+      <label class="btn btn-outline-secondary btn-sm" data-role="reselect" hidden>Select again…<input type="file" accept=".ttf" class="visually-hidden" data-action="reselect"></label></td>
+    <td>Installs</td>
+    <td><button type="button" class="btn-close" data-action="remove" aria-label="Remove font" title="Remove"></button></td>
+  </tr>
+</template>
 
 <template id="extra-row">
   <tr>

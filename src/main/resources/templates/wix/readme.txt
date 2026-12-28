@@ -66,6 +66,11 @@ The commands with msibuild for CustomAction are necessary because wixl cannot se
 the working directory of the programs that run after the installation. Without
 these commands the installation fails.
 {/if}
+{#if config.usesFontTable}
+
+The commands with msibuild for Font.idt and Component are necessary because wixl
+cannot register fonts in Windows. Without them the fonts are only copied.
+{/if}
 
 Contents
 --------
@@ -77,6 +82,12 @@ Contents
 {#if copies}
                Files with the same content are only contained once. The others are
                listed as CopyFile in main.wxs, Windows creates them.
+{/if}
+{#if config.fonts}
+  fonts/       The fonts that are installed in Windows.
+{/if}
+{#if config.usesFontTable}
+  Font.idt     The list of these fonts, as a table for the MSI.
 {/if}
   assets/      Icons of the application and its start menu entries that were uploaded
                or created from images, if there are any.

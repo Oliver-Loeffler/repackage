@@ -100,6 +100,7 @@ Repackage is restarted. If other computers need access, run it behind a proxy wi
 1. The browser reads the list of files from the ZIP itself, so executables and icons can be selected before anything is
    uploaded. *Submit* validates the settings first and then uploads all files in one request.
 2. `Payload` merges the ZIP, the additional files and one `.url` file for each web link, by the rules of Windows.
+   [Fonts](#fonts) are separate, because they are not installed to the installation folder.
 3. `WixGenerator` fills the Qute template `templates/wix/main.xml`.
 4. `PackagingService` runs `wixl` in the background, repairs and verifies the result. The tab *Build* shows the output.
 
@@ -128,6 +129,29 @@ If there are several jobs, the tab *Build* has a list to switch between them.
 *Cancel job* stops a job that is waiting or running, for an MSI as well as for a bundle. Everything that it has created is
 deleted, but the uploaded files stay on the server. *Restart job* starts it again with the same settings and files, without
 another upload.
+
+## Fonts
+
+*Add font* in the panel *Additional files* adds TrueType fonts (`.ttf`) that are installed in Windows, so that all
+programs can use them. Select single files, a folder with its subfolders, or a ZIP file. The browser unpacks the fonts from
+the ZIP itself. An installer can also consist of fonts only.
+
+| Install for  | Folder                                      | Registration                                                    |
+|--------------|---------------------------------------------|-----------------------------------------------------------------|
+| All users    | `C:\Windows\Fonts`                          | Windows Installer registers them with the table `Font`          |
+| Current user | `%LOCALAPPDATA%\Microsoft\Windows\Fonts`    | The MSI writes the names to the registry of the user            |
+
+- Fonts for the current user need Windows 10 version 1809 or later. Some programs only find them after the next sign-in,
+  because only the registration for all users can load them at once.
+- All fonts are installed to the same folder. If several files in a selection have the same name, only the first one is
+  added, and the page says so. A font that is already installed under the same file name is replaced.
+- An uninstall removes the fonts. For all users, Windows counts how many packages have installed a font and keeps it as
+  long as another one needs it. For the current user it does not count.
+- Fonts that are in use can make a restart necessary for an upgrade or uninstall.
+- The build fails if a file is not a TrueType font, for example a web font with the wrong extension.
+- Repackage does not check the license of a font. Many do not allow you to pass them on.
+
+`wixl` cannot write the table `Font`, so the build imports it from `Font.idt` with `msibuild`.
 
 ## Executions after the installation
 

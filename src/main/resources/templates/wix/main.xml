@@ -92,9 +92,22 @@
     </InstallExecuteSequence>
     {/if}
 
+    {#if wix.config.usesFontTable}
+
+    <!-- Registers the fonts for all users. wixl cannot write the table Font that lists them, so the build imports it from
+         Font.idt with msibuild. -->
+    <InstallExecuteSequence>
+      <UnregisterFonts Sequence="2500"/>
+      <RegisterFonts Sequence="5300"/>
+    </InstallExecuteSequence>
+    {/if}
+
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="{wix.baseDirectory}"/>
       <Directory Id="ProgramMenuFolder"/>
+      {#if wix.fonts && wix.fontsFolder != wix.baseDirectory}
+      <Directory Id="{wix.fontsFolder}"/>
+      {/if}
     </Directory>
 
     {#for directory in wix.directories}
@@ -128,6 +141,30 @@
       </Directory>
     </DirectoryRef>
     {/for}
+
+    {#if wix.fonts}
+
+    {#if !wix.config.perMachine}
+    <!-- Fonts for the current user, like Windows 10 1809 and later installs them without administrator rights. -->
+    <DirectoryRef Id="{wix.fontsFolder}">
+      <Directory Id="UserFontsVendor" Name="Microsoft">
+        <Directory Id="UserFontsSystem" Name="Windows">
+          <Directory Id="{wix.fontDirectoryId}" Name="Fonts"/>
+        </Directory>
+      </Directory>
+    </DirectoryRef>
+    {/if}
+    <DirectoryRef Id="{wix.fontDirectoryId}">
+      {#for font in wix.fonts}
+      <Component Id="{font.componentId}" Guid="{font.guid}" Win64="{wix.win64}">
+        <File Id="{font.file.id}" Name="{font.file.name}" Source="{font.file.source}"{#if !font.title} KeyPath="yes"{/if}/>
+        {#if font.title}
+        <RegistryValue Root="HKCU" Key="Software\Microsoft\Windows NT\CurrentVersion\Fonts" Name="{font.title}" Type="string" Value="[#{font.file.id}]" KeyPath="yes"/>
+        {/if}
+      </Component>
+      {/for}
+    </DirectoryRef>
+    {/if}
 
     <Feature Id="Main" Title="{wix.productName}" Level="1">
       {#if wix.features.size == 1}

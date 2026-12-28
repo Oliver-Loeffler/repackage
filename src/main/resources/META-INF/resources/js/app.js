@@ -1,4 +1,4 @@
-import { readZip } from './zip.js';
+import { readZip, unpackZip } from './zip.js';
 import { showJob, startJob } from './build.js';
 import { formatSize } from './format.js';
 import { showMaintenance } from './maintenance.js';
@@ -21,6 +21,7 @@ const emptyState = () => ({
   shortcuts: [],
   environment: [],
   extras: [],
+  fonts: [],
   executions: [],
   cleanup: [],
   banner: null,
@@ -342,8 +343,9 @@ function folderNote(text) {
 
 // Browsers ask for a confirmation, and the Enter key means "Cancel". Firefox does not tell the page about that, Chromium
 // reports a selection without files. So without this note nothing seems to happen.
-$('add-folder').addEventListener('click', () => folderNote('Select a folder. The dialog may not show the files in it. '
-  + 'Then the browser asks whether to upload them: confirm that with a click, because the Enter key means "Cancel".'));
+const FOLDER_HINT = 'Select a folder. The dialog may not show the files in it. '
+  + 'Then the browser asks whether to upload them: confirm that with a click, because the Enter key means "Cancel".';
+$('add-folder').addEventListener('click', () => folderNote(FOLDER_HINT));
 $('add-folder').addEventListener('cancel', () => folderNote(''));
 $('add-folder').addEventListener('change', event => {
   const { files } = event.target;
@@ -355,6 +357,117 @@ $('add-directory').addEventListener('click', () => {
   state.extras.push({ path: '', directory: true, size: 0 });
   renderExtras();
   $('extras').tBodies[0].lastElementChild.querySelector('input').focus();
+});
+
+/* Fonts for Windows */
+
+/** Archives from a Mac also contain files like "._Example.ttf", which are no fonts. */
+const isFont = path => /^(?!\._).*\.ttf$/i.test(segments(path).pop() ?? '');
+const count = (number, noun) => `${number.toLocaleString('en')} ${noun}${number === 1 ? '' : 's'}`;
+
+function renderFonts() {
+  $('fonts').hidden = state.fonts.length === 0;
+  $('fonts').querySelector('tbody').replaceChildren(...state.fonts.map((item, i) => {
+    const row = clone('font-row');
+    const name = row.querySelector('[data-role=name]');
+    name.textContent = name.title = item.fileName;
+    name.dataset.field = `fonts[${i}]`;
+    row.querySelector('[data-role=source]').textContent = item.file ? `${item.source} (${formatSize(item.size)})` : '';
+    const reselect = row.querySelector('[data-role=reselect]');
+    reselect.hidden = item.file !== null;
+    reselect.title = `Select ${item.fileName} again`;
+    row.querySelector('[data-action=reselect]').addEventListener('change', event => {
+      const file = event.target.files[0];
+      if (file) {
+        Object.assign(item, { file, fileName: file.name, size: file.size, source: 'File' });
+        clearProblems();
+        renderFonts();
+      }
+    });
+    removeButton(row, state.fonts, item, renderFonts);
+    return row;
+  }));
+}
+
+/**
+ * Adds the fonts among the files. One with the name of a font in the list replaces it, for example after a configuration
+ * was opened.
+ *
+ * @param source the text for the list
+ * @param place where the files are from, for the message
+ */
+function addFonts(files, source, place) {
+  const fonts = new Map(state.fonts.map(font => [font.fileName.toLowerCase(), font]));
+  const added = new Set();
+  let skipped = 0;
+  for (const file of files.filter(({ name }) => isFont(name))) {
+    const key = file.name.toLowerCase();
+    if (added.has(key)) {
+      skipped++; // all fonts are installed to the same folder
+      continue;
+    }
+    added.add(key);
+    const font = fonts.get(key);
+    const values = { fileName: file.name, size: file.size, file, source };
+    if (font) {
+      Object.assign(font, values);
+    } else {
+      state.fonts.push(values);
+    }
+  }
+  clearProblems();
+  renderFonts();
+  folderNote(added.size === 0 ? `No fonts were added, there are no .ttf files in ${place}.`
+    : `Added ${count(added.size, 'font')} from ${place}.${skipped > 0
+      ? ` ${count(skipped, 'more file')} with the same name in other folders ${skipped === 1 ? 'was' : 'were'} left out.` : ''}`);
+}
+
+document.querySelectorAll('[data-opens]').forEach(button => button.addEventListener('click', () => {
+  folderNote(button.dataset.opens === 'font-folder' ? FOLDER_HINT : '');
+  $(button.dataset.opens).click();
+}));
+
+/** The input is reset, otherwise the same selection would not be noticed the next time. */
+function selectedFiles(input) {
+  const files = [...input.files];
+  input.value = '';
+  return files;
+}
+
+$('font-files').addEventListener('change', event => {
+  addFonts(selectedFiles(event.target), 'File', 'the selection');
+});
+
+$('font-folder').addEventListener('cancel', () => folderNote(''));
+$('font-folder').addEventListener('change', event => {
+  const files = selectedFiles(event.target);
+  if (files.length === 0) {
+    folderNote('No fonts were added. The folder is empty, or the upload was not confirmed.');
+    return;
+  }
+  const folder = files[0].webkitRelativePath.split('/')[0];
+  addFonts(files, folder, `the folder "${folder}"`);
+});
+
+$('font-zip').addEventListener('change', async event => {
+  const [zip] = selectedFiles(event.target);
+  if (!zip) {
+    return;
+  }
+  const { fonts } = state; // the user can start from scratch or open a configuration while this reads the file
+  folderNote(`Reading ${zip.name}…`);
+  let files;
+  try {
+    files = await unpackZip(zip, isFont);
+  } catch (e) {
+    if (state.fonts === fonts) {
+      folderNote(`No fonts were added from ${zip.name}: ${e.message}`);
+    }
+    return;
+  }
+  if (state.fonts === fonts) {
+    addFonts(files, zip.name, zip.name);
+  }
 });
 
 /* Executions after the installation */
@@ -465,6 +578,7 @@ function collect() {
       size: item.size,
       upload: item.directory ? null : upload(item),
     })),
+    fonts: state.fonts.map(item => ({ fileName: item.fileName, size: item.size, upload: upload(item) })),
     executions: state.executions,
     cleanup: state.cleanup,
     dialogs: {
@@ -498,7 +612,8 @@ function apply(config) {
   state.environment = config.environment;
   state.shortcuts = config.shortcuts.map(({ iconUpload, ...shortcut }) => ({ ...shortcut, icon: missing(iconUpload) }));
   state.extras = config.extras.map(({ upload, ...item }) => ({ ...item, ...missing(upload) }));
-  state.executions = config.executions ?? []; // older configurations do not have it
+  state.fonts = (config.fonts ?? []).map(({ fileName, size }) => ({ fileName, size, file: null })); // older configurations do not have it
+  state.executions = config.executions ?? [];
   state.cleanup = config.cleanup ?? [];
   $('wizard').checked = config.dialogs.wizard;
   $('directory-choice').checked = config.dialogs.directoryChoice === true;
@@ -566,6 +681,7 @@ function missingFiles() {
   check('iconPath', state.application.icon);
   state.shortcuts.forEach((s, i) => check(`shortcuts[${i}].iconPath`, s.icon));
   state.extras.filter(e => !e.directory).forEach(e => check(`extras[${state.extras.indexOf(e)}].path`, e));
+  state.fonts.forEach((font, i) => check(`fonts[${i}]`, font));
   if ($('wizard').checked) {
     Object.keys(DIALOG_FILES).forEach(key => check(`dialogs.${key}`, state[key]));
   }
@@ -718,7 +834,7 @@ const FIELD_NAMES = {
   arch: 'Architecture', userLocation: 'Location', subdirectory: 'Subfolder', startMenuFolder: 'Start menu folder',
   fileName: 'File name', iconPath: 'Icon', zip: 'ZIP file', server: 'Server', 'packaging.stripDebug': 'Debug symbols', 'packaging.cabinets': 'Cabinets',
 };
-const LIST_NAMES = { shortcuts: 'Start menu entry', environment: 'Environment variable', extras: 'Additional file', executions: 'Execution', cleanup: 'Cleanup', dialogs: 'Dialogs' };
+const LIST_NAMES = { shortcuts: 'Start menu entry', environment: 'Environment variable', extras: 'Additional file', fonts: 'Font', executions: 'Execution', cleanup: 'Cleanup', dialogs: 'Dialogs' };
 
 function describe(field) {
   const [, list, index] = field.match(/^(\w+)(?:\[(\d+)])?/);
@@ -788,6 +904,7 @@ function render() {
   renderApplicationIcon();
   renderExtras(); // before the ZIP file, which updates the rows of this table
   renderZip();
+  renderFonts();
   renderVariables();
   renderShortcuts();
   renderExecutions();

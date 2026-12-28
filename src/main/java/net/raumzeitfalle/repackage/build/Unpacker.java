@@ -91,6 +91,14 @@ final class Unpacker {
         return new Result(stored, originals, saved, symbolFiles);
     }
 
+    /** Writes a single file, and returns where it is. */
+    Path add(PayloadFile file) throws IOException, PackagingException, InterruptedException {
+        Path path = resolve(file);
+        Files.createDirectories(path.getParent());
+        write(file, path, false);
+        return path;
+    }
+
     private static boolean isPdb(Path path) throws IOException {
         if (!path.toString().toLowerCase(Locale.ROOT).endsWith(".pdb")) {
             return false;

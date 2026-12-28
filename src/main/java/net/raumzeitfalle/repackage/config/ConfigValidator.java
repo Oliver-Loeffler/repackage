@@ -57,7 +57,7 @@ public final class ConfigValidator {
         validator.checkExecutions();
         validator.checkCleanup();
         validator.problems.addAll(payload.problems());
-        if (payload.files().isEmpty() && !zipOptional) {
+        if (payload.isEmpty() && !zipOptional) {
             validator.add("zip", "there are no files to install, select a ZIP file");
         }
         return validator.problems;
@@ -181,6 +181,11 @@ public final class ConfigValidator {
             ExtraItem extra = config.extras().get(i);
             if (!extra.directory() && extra.upload() == null) {
                 add("extras[" + i + "].path", "the file has to be selected again");
+            }
+        }
+        for (int i = 0; i < config.fonts().size(); i++) {
+            if (config.fonts().get(i).upload() == null) {
+                add("fonts[" + i + "]", "the file has to be selected again");
             }
         }
     }

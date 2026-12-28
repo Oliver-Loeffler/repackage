@@ -29,6 +29,7 @@ public record InstallerConfig(
         List<Shortcut> shortcuts,
         List<EnvironmentVariable> environment,
         List<ExtraItem> extras,
+        List<Font> fonts,
         List<Execution> executions,
         List<Cleanup> cleanup,
         Dialogs dialogs,
@@ -48,6 +49,7 @@ public record InstallerConfig(
         shortcuts = copy(shortcuts);
         environment = copy(environment);
         extras = copy(extras);
+        fonts = copy(fonts);
         executions = copy(executions);
         cleanup = copy(cleanup);
         dialogs = dialogs == null ? new Dialogs(false, false, null, null, "", null) : dialogs;
@@ -104,6 +106,14 @@ public record InstallerConfig(
     public record ExtraItem(String path, boolean directory, long size, Upload upload) {
         public ExtraItem {
             path = trim(path);
+        }
+    }
+
+    /** A TrueType font that is installed in Windows, so that all programs can use it. */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Font(String fileName, long size, Upload upload) {
+        public Font {
+            fileName = trim(fileName);
         }
     }
 
@@ -242,12 +252,20 @@ public record InstallerConfig(
 
     public InstallerConfig withZipEntries(List<ZipItem> entries) {
         return new InstallerConfig(name, manufacturer, version, upgradeCode, scope, arch, userLocation, subdirectory,
-                startMenuFolder, fileName, iconPath, iconUpload, shortcuts, environment, extras, executions, cleanup, dialogs,
-                packaging, new Zip(zip.fileName(), zip.stripRoot(), entries));
+                startMenuFolder, fileName, iconPath, iconUpload, shortcuts, environment, extras, fonts, executions, cleanup,
+                dialogs, packaging, new Zip(zip.fileName(), zip.stripRoot(), entries));
     }
 
     public boolean perMachine() {
         return scope == Scope.PER_MACHINE;
+    }
+
+    /**
+     * Whether Windows Installer registers the fonts itself, with a table that lists them. It can only do that for all users.
+     * Otherwise the MSI has to write to the registry.
+     */
+    public boolean usesFontTable() {
+        return perMachine() && !fonts.isEmpty();
     }
 
     public String effectiveSubdirectory() {

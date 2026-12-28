@@ -16,11 +16,13 @@ import net.raumzeitfalle.repackage.config.InstallerConfig.Arch;
 import net.raumzeitfalle.repackage.config.InstallerConfig.EnvironmentMode;
 import net.raumzeitfalle.repackage.config.InstallerConfig.EnvironmentVariable;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Execution;
+import net.raumzeitfalle.repackage.config.InstallerConfig.Font;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Scope;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Shortcut;
 import net.raumzeitfalle.repackage.config.InstallerConfig.ShortcutType;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Upload;
 import net.raumzeitfalle.repackage.config.InstallerConfig.UserLocation;
+import net.raumzeitfalle.repackage.config.Payload.PayloadFile;
 
 class ConfigValidatorTest {
 
@@ -36,7 +38,7 @@ class ConfigValidatorTest {
     @Test
     void packagesAre64BitByDefault() {
         assertEquals(Arch.X64, new InstallerConfig(null, null, null, null, Scope.PER_USER, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null).arch());
+                null, null, null, null, null, null, null, null, null).arch());
     }
 
     @Test
@@ -44,7 +46,7 @@ class ConfigValidatorTest {
         assertEquals(
                 List.of("name", "manufacturer", "version", "upgradeCode", "scope", "zip"),
                 fields(new InstallerConfig(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                        null, null, null, null, null)));
+                        null, null, null, null, null, null)));
         assertEquals(
                 List.of("shortcuts[0].target", "shortcuts[1].name", "shortcuts[1].target", "environment[0].name",
                         "environment[0].value"),
@@ -61,7 +63,7 @@ class ConfigValidatorTest {
     void checksVersion(String version, boolean valid) {
         InstallerConfig config = new InstallerConfig("App", "Acme", version, TestConfigs.UPGRADE_CODE,
                 Scope.PER_MACHINE, Arch.X86, UserLocation.LOCAL, "", "", "", "", null, null, null, null, null, null, null, null,
-                zip(false, "a.txt"));
+                null, zip(false, "a.txt"));
 
         assertEquals(valid ? List.of() : List.of("version"), fields(config));
     }
@@ -149,6 +151,20 @@ class ConfigValidatorTest {
 
         assertEquals(valid ? List.of() : List.of("executions"),
                 fields(TestConfigs.withExecutions(TestConfigs.withZip(false, "a.exe"), executions)));
+    }
+
+    @Test
+    void checksFonts() {
+        Upload upload = new Upload("key", "x.ttf");
+        InstallerConfig config = TestConfigs.withFonts(TestConfigs.withZip(false, "a.ttf"), new Font("a.ttf", 1, upload),
+                new Font("A.TTF", 1, upload), new Font("b.otf", 1, upload), new Font("../b.ttf", 1, upload),
+                new Font("b.ttf", 1, null));
+
+        assertEquals(List.of("fonts[4]", "fonts[1]", "fonts[2]", "fonts[3]"), fields(config));
+        assertEquals(List.of("a.ttf", "b.ttf"), Payload.of(config).fonts().stream().map(PayloadFile::path).toList());
+        // They count for the disk space, and an installer can consist of fonts only.
+        assertEquals(3, Payload.of(config).totalSize());
+        assertEquals(List.of(), fields(TestConfigs.withFonts(TestConfigs.withZip(false), new Font("a.ttf", 1, upload))));
     }
 
     @Test

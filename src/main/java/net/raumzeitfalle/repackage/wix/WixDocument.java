@@ -18,6 +18,7 @@ public record WixDocument(
         List<Media> media,
         List<Execution> executions,
         List<Cleanup> cleanup,
+        List<Font> fonts,
         List<List<String>> features) {
 
     /** A directory and its components; the parent is either listed before or one of the predefined folders. */
@@ -50,6 +51,14 @@ public record WixDocument(
 
     /** A file that Windows creates from another one that was installed before. */
     public record Copy(String id, String fileId, String directoryId, String name) {
+    }
+
+    /**
+     * A font and its component.
+     *
+     * @param title the name for the registry, or null if Windows Installer registers the font
+     */
+    public record Font(String componentId, String guid, File file, String title) {
     }
 
     public record Media(int id, String cabinet, String embedded) {
@@ -88,6 +97,15 @@ public record WixDocument(
 
     public boolean copies() {
         return directories.stream().flatMap(d -> d.components().stream()).anyMatch(c -> !c.copies().isEmpty());
+    }
+
+    /** The predefined folder with the fonts of all users, or the one that contains those of the current user. */
+    public String fontsFolder() {
+        return config.perMachine() ? WixGenerator.FONT_DIRECTORY : "LocalAppDataFolder";
+    }
+
+    public String fontDirectoryId() {
+        return config.perMachine() ? WixGenerator.FONT_DIRECTORY : "UserFonts";
     }
 
     public String scope() {

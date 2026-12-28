@@ -176,7 +176,7 @@ class PackagingTest {
     void buildsX86InstallerIfDesired(Scope scope, String folder) throws Exception {
         assumeWixl();
         InstallerConfig config = new InstallerConfig("My App", "Acme", "1.2.3", TestConfigs.UPGRADE_CODE, scope,
-                Arch.X86, UserLocation.LOCAL, "", "", "", "", null, null, null, null, null, null, null, null, null);
+                Arch.X86, UserLocation.LOCAL, "", "", "", "", null, null, null, null, null, null, null, null, null, null);
 
         JsonPath job = build(config, Map.of("zip", zip(Map.of("a.txt", "a"))), true);
 
@@ -293,6 +293,101 @@ class PackagingTest {
             assertTrue(Integer.parseInt(sequence.get(before).get(1)) < 6500, before);
         }
         assertTrue(Integer.parseInt(sequence.get("InstallFinalize").get(1)) > 6502);
+    }
+
+    /** Windows Installer can only register fonts for all users itself. */
+    @ParameterizedTest
+    @ValueSource(strings = { "PER_USER", "PER_MACHINE" })
+    void installsFonts(Scope scope) throws Exception {
+        assumeWixl();
+        // The first one has the same content as a file in the ZIP. It still has to be in the font folder.
+        byte[] font = TestFonts.font("Tëst [1] $x Bold");
+        InstallerConfig config = TestConfigs.withFonts(
+                config(scope, List.of(), List.of(), List.of(), new Dialogs(true, false, null, null, "", null), null),
+                new Font("Tëst$x.ttf", font.length, new Upload("f1", "Tëst$x.ttf")),
+                new Font("other.TTF", font.length, new Upload("f2", "other.TTF")),
+                new Font("z.ttf", 1, new Upload("f3", "z.ttf")));
+        Map<String, byte[]> files = Map.of("zip", zipBytes(Map.of("a.txt", new byte[1], "fonts/x.ttf", font)),
+                "f1", font, "f2", font, "f3", TestFonts.font(new TestFonts.Name[0]));
+
+        JsonPath job = build(config, files, false);
+
+        assertEquals("SUCCEEDED", job.getString("status"), () -> job.getString("lines.text"));
+        assertTrue(job.getString("lines.text").contains("Adding the font Tëst [1] $x Bold (Tëst$x.ttf)"));
+        assertTrue(job.getString("lines.text").contains("Note: other.TTF has the same name"));
+        assertFonts(download(job, "setup.msi"), scope);
+
+        // The bundle has to contain everything for the same result.
+        Path bundle = unpackBundle(run("/api/bundles", config, files, false));
+        assertArrayEquals(font, Files.readAllBytes(bundle.resolve("fonts/Tëst$x.ttf")));
+        assertEquals(scope == Scope.PER_MACHINE, Files.exists(bundle.resolve("Font.idt")));
+        assertEquals(scope == Scope.PER_MACHINE, Files.readString(bundle.resolve("README.txt")).contains("Font.idt"));
+        run("sh", bundle.resolve("build.sh").toString());
+        assertFonts(bundle.resolve("setup.msi"), scope);
+    }
+
+    private void assertFonts(Path msi, Scope scope) throws Exception {
+        assertEquals(List.of("Tëst$x.ttf", "a.txt", "other.TTF", "x.ttf", "z.ttf"), fileNames(msi));
+        boolean machine = scope == Scope.PER_MACHINE;
+        Map<String, String[]> components = table(msi, "Component").stream()
+                .filter(row -> row[2].equals(machine ? "FontsFolder" : "UserFonts"))
+                .collect(Collectors.toMap(row -> row[0], row -> row));
+        assertEquals(3, components.size());
+        Map<String, String> ids = table(msi, "File").stream().filter(row -> components.containsKey(row[1]))
+                .collect(Collectors.toMap(row -> row[2].substring(row[2].indexOf('|') + 1), row -> row[0]));
+        Set<String> features = table(msi, "FeatureComponents").stream().map(row -> row[1]).collect(Collectors.toSet());
+        assertTrue(features.containsAll(components.keySet()));
+        if (machine) {
+            // Windows reads the names from the fonts, and counts how many packages have them.
+            assertEquals(ids.values().stream().map(id -> id + "|").collect(Collectors.toSet()),
+                    table(msi, "Font").stream().map(row -> String.join("|", row)).collect(Collectors.toSet()));
+            assertTrue(components.values().stream().allMatch(row -> row[3].equals("264")));
+            Map<String, Integer> sequence = table(msi, "InstallExecuteSequence").stream()
+                    .collect(Collectors.toMap(row -> row[0], row -> Integer.parseInt(row[2])));
+            assertTrue(sequence.get("UnregisterFonts") < sequence.get("RemoveFiles"));
+            assertTrue(sequence.get("RegisterFonts") > sequence.get("InstallFiles"));
+            assertTrue(sequence.get("RegisterFonts") < sequence.get("InstallFinalize"));
+        } else {
+            String key = "Software\\Microsoft\\Windows NT\\CurrentVersion\\Fonts";
+            assertEquals(Map.of("other.TTF", "Tëst [\\[]1[\\]] $x Bold (TrueType)",
+                    "Tëst$x.ttf", "Tëst [\\[]1[\\]] $x Bold 2 (TrueType)", "z.ttf", "z (TrueType)"),
+                    ids.entrySet().stream().collect(Collectors.toMap(Map.Entry::getKey, file -> registryRows(msi)
+                            .filter(row -> row[2].equals(key) && row[1].equals("1")
+                                    && row[4].equals("[#" + file.getValue() + "]"))
+                            .map(row -> row[3]).findFirst().orElse(""))));
+        }
+    }
+
+    private java.util.stream.Stream<String[]> registryRows(Path msi) {
+        try {
+            return table(msi, "Registry").stream();
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+    }
+
+    @Test
+    void installerCanConsistOfFonts() throws Exception {
+        assumeWixl();
+        InstallerConfig config = TestConfigs.withFonts(
+                config(Scope.PER_MACHINE, List.of(), List.of(), List.of(), null, null),
+                new Font("a.ttf", 100, new Upload("f", "a.ttf")));
+
+        JsonPath job = build(config, Map.of("f", TestFonts.font("Test")), false);
+
+        assertEquals("SUCCEEDED", job.getString("status"), () -> job.getString("lines.text"));
+        assertEquals(List.of("a.ttf"), fileNames(download(job, "setup.msi")));
+    }
+
+    @Test
+    void rejectsFilesThatAreNoFonts() throws Exception {
+        InstallerConfig config = TestConfigs.withFonts(config(Scope.PER_USER, List.of(), List.of(), List.of(), null, null),
+                new Font("page.ttf", 6, new Upload("f", "page.ttf")));
+
+        JsonPath job = run("/api/bundles", config, Map.of("f", "<html>".getBytes(StandardCharsets.UTF_8)), false);
+
+        assertEquals("FAILED", job.getString("status"));
+        assertTrue(job.getString("lines.text").contains("\"page.ttf\" is not a TrueType font for Windows"));
     }
 
     /** The folders must only be deleted by a successful uninstall, and never by an upgrade. */
@@ -682,7 +777,7 @@ class PackagingTest {
         InstallerConfig complete = new InstallerConfig(config.name(), config.manufacturer(), config.version(),
                 config.upgradeCode(), config.scope(), config.arch(), config.userLocation(), config.subdirectory(),
                 config.startMenuFolder(), config.fileName(), config.iconPath(), config.iconUpload(), config.shortcuts(),
-                config.environment(), config.extras(), config.executions(), config.cleanup(), config.dialogs(),
+                config.environment(), config.extras(), config.fonts(), config.executions(), config.cleanup(), config.dialogs(),
                 config.packaging(),
                 new Zip("app.zip", stripRoot, List.of()));
         var request = given().multiPart("config", "config.json", json.writeValueAsBytes(complete), "application/json");

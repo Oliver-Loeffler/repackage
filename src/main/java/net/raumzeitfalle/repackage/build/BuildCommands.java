@@ -18,6 +18,10 @@ final class BuildCommands {
     private static final int IN_SCRIPT = 1024;
     private static final int NO_IMPERSONATE = 2048;
 
+    /** Attributes of components. */
+    private static final int SHARED = 8;
+    private static final int COMPONENT_64_BIT = 256;
+
     private BuildCommands() {
     }
 
@@ -36,7 +40,20 @@ final class BuildCommands {
             commands.add(List.of(msibuild, output, "-q",
                     setWorkingDirectory(config, i, config.executions().get(i).onFailure())));
         }
+        if (config.usesFontTable()) {
+            commands.add(List.of(msibuild, output, "-i", WixGenerator.FONT_TABLE));
+            commands.add(List.of(msibuild, output, "-q", shareFonts(config)));
+        }
         return commands;
+    }
+
+    /**
+     * Other packages may install the same font. With this attribute Windows counts them, and only the uninstall of the last
+     * one deletes it. wixl ignores the attribute SharedDllRefCount.
+     */
+    private static String shareFonts(InstallerConfig config) {
+        int attributes = SHARED | (config.arch() == InstallerConfig.Arch.X64 ? COMPONENT_64_BIT : 0);
+        return "UPDATE Component SET Attributes=" + attributes + " WHERE Directory_='" + WixGenerator.FONT_DIRECTORY + "'";
     }
 
     /**
