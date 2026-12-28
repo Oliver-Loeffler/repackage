@@ -5,6 +5,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -32,6 +33,7 @@ import net.raumzeitfalle.repackage.config.InstallerConfig.UserLocation;
 import net.raumzeitfalle.repackage.config.Payload;
 import net.raumzeitfalle.repackage.config.Payload.PayloadFile;
 import net.raumzeitfalle.repackage.config.WindowsPath;
+import net.raumzeitfalle.repackage.wix.WixDocument.Cleanup;
 import net.raumzeitfalle.repackage.wix.WixDocument.Component;
 import net.raumzeitfalle.repackage.wix.WixDocument.Copy;
 import net.raumzeitfalle.repackage.wix.WixDocument.Directory;
@@ -56,6 +58,9 @@ public class WixGenerator {
 
     /** Between PublishProduct (6400) and InstallFinalize (6600), when the files and all settings are in place. */
     private static final int FIRST_EXECUTION = 6500;
+    private static final int FIRST_CLEANUP = 6490;
+    /** Not when the old version is removed during an upgrade, because the new one may need the files. */
+    private static final String UNINSTALL = "REMOVE=\"ALL\" AND NOT UPGRADINGPRODUCTCODE";
     /**
      * Runs the command line behind it in the minimized console window of PowerShell and returns its exit code. That command
      * line is a comment for PowerShell. The script takes it from the command line of its own process, so no character in it
@@ -145,6 +150,7 @@ public class WixGenerator {
                             .mapToObj(i -> new Media(i, FileLayout.cabinetName(i), layout.embedded() ? "yes" : "no"))
                             .toList(),
                     executions(),
+                    cleanup(),
                     split(componentIds, FEATURE_COMPONENTS));
         }
 
@@ -232,7 +238,7 @@ public class WixGenerator {
                 }
                 components.add(registryComponent("Environment", false, List.of(), variables));
             }
-            if (config.dialogs().choosesDirectory()) {
+            if (config.dialogs().choosesDirectory() || !config.cleanup().isEmpty()) {
                 // An upgrade, a repair and an uninstall have to find the directory again.
                 Component location = registryComponent("InstallDir", false, List.of(), List.of());
                 components.add(new Component(location.id(), location.guid(), null, location.registryRoot(),
@@ -325,8 +331,7 @@ public class WixGenerator {
                 String command = "\"[INSTALLDIR]" + FormattedText.escape(program) + "\" "
                         + FormattedText.escape(execution.arguments());
                 if (execution.minimized()) {
-                    String system = config.arch() == InstallerConfig.Arch.X64 ? "[System64Folder]" : "[SystemFolder]";
-                    command = "\"" + system + MINIMIZED + command;
+                    command = "\"[" + systemDirectory() + "]" + MINIMIZED + command;
                 }
                 executions.add(new Execution(executionId(i), FIRST_EXECUTION + i, text(command.strip()),
                         execution.onFailure() == FailureMode.CONTINUE ? "ignore" : "check",
@@ -334,6 +339,55 @@ public class WixGenerator {
                         execution.repair() ? "NOT Installed OR REINSTALL" : "NOT Installed"));
             }
             return executions;
+        }
+
+        private String systemDirectory() {
+            return config.arch() == InstallerConfig.Arch.X64 ? "System64Folder" : "SystemFolder";
+        }
+
+        private List<Cleanup> cleanup() {
+            List<Cleanup> result = new ArrayList<>();
+            List<String> paths = config.cleanup().stream().filter(c -> !c.everything())
+                    .map(c -> WindowsPath.normalize(c.path())).distinct().toList();
+            if (!paths.isEmpty()) {
+                // Windows could not remove the folders above these ones, because they were not empty at that time.
+                List<String> parents = paths.stream().flatMap(path -> parents(path).stream()).distinct()
+                        .sorted(Comparator.comparingInt((String path) -> WindowsPath.segments(path).size()).reversed())
+                        .toList();
+                result.add(new Cleanup("Cleanup", FIRST_CLEANUP, cleanupCommand(paths, parents), UNINSTALL));
+            }
+            if (config.cleanup().stream().anyMatch(InstallerConfig.Cleanup::everything)) {
+                // Never empties a directory like D:\ that somebody has selected: it must still have the name of the application.
+                String name = WindowsPath.segments(config.effectiveSubdirectory()).getLast();
+                result.add(new Cleanup("CleanupAll", FIRST_CLEANUP + 2, cleanupCommand(List.of(""), List.of()),
+                        UNINSTALL + " AND INSTALLDIR ~>> " + text("\"\\" + name + "\\\"")));
+            }
+            return result;
+        }
+
+        private List<String> parents(String path) {
+            List<String> segments = WindowsPath.segments(path);
+            return IntStream.range(1, segments.size()).mapToObj(i -> String.join("/", segments.subList(0, i))).toList();
+        }
+
+        /** Removes the first directories with their contents, and the others and the installation directory if they are empty. */
+        private String cleanupCommand(List<String> paths, List<String> parents) {
+            List<String> empty = new ArrayList<>(parents.stream().map(this::installedDirectory).toList());
+            empty.add(installedDirectory(""));
+            List<String> above = parents(WindowsPath.normalize(config.effectiveSubdirectory()));
+            for (String path : above.reversed()) {
+                empty.add("\"[" + id("dir", baseDirectory() + "/" + path) + "].\"");
+            }
+            // The prefix of the second command is for files with long paths, which the first one may not be able to delete.
+            return text("/d /s /c \"(for %d in (" + paths.stream().map(this::installedDirectory).collect(Collectors.joining(" "))
+                    + ") do rmdir /s /q \"%~fd\" & if exist \"%~fd\" rmdir /s /q \"\\\\?\\%~fd\") & for %d in ("
+                    + String.join(" ", empty)
+                    + ") do rmdir \"%~fd\"\"");
+        }
+
+        private String installedDirectory(String path) {
+            // The dot is there because a backslash before the quotation mark can be misunderstood.
+            return "\"[INSTALLDIR]" + (path.isEmpty() ? "." : FormattedText.literal(path.replace('/', '\\'))) + "\"";
         }
 
         private Component registryComponent(String name, boolean createFolder, List<Shortcut> shortcuts,
@@ -366,6 +420,7 @@ public class WixGenerator {
                     .append(config.subdirectory()).append(config.startMenuFolder());
             config.shortcuts().forEach(s -> all.append(s.name()).append(s.description()).append(s.arguments()));
             config.executions().forEach(e -> all.append(e.program()).append(e.arguments()));
+            config.cleanup().forEach(c -> all.append(c.directory()));
             config.environment().forEach(v -> all.append(v.name()).append(v.value()));
             payload.files().forEach(f -> all.append(f.path()));
             payload.directories().forEach(all::append);

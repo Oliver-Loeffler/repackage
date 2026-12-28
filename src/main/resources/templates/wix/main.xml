@@ -29,21 +29,25 @@
 
     <!-- Always overwrite files: an upgrade must not keep an old file because of its version number. -->
     <Property Id="REINSTALLMODE" Value="amus"/>
-    {#if wix.directoryChoice}
+    {#if wix.rememberDirectory}
 
+    {#if wix.directoryChoice}
     <!-- The directory that the user selected last time is the default for upgrades. It also has to be known for repairs
          and uninstalls. A directory in the command line has precedence: msiexec /i setup.msi INSTALLDIR=D:\Example -->
     <Property Id="WIXUI_INSTALLDIR" Value="INSTALLDIR"/>
+    {#else}
+    <!-- An uninstall has to know which directory it has to clean up. -->
+    {/if}
     <Property Id="INSTALLDIR" Secure="yes"/>
     <Property Id="PREVIOUSDIR" Secure="yes">
       <RegistrySearch Id="PreviousDir" Root="{wix.registryRoot}" Key="{wix.registryKey}" Name="regInstallDir" Type="raw" Win64="{wix.win64}"/>
     </Property>
     <CustomAction Id="UsePreviousDir" Property="INSTALLDIR" Value="[PREVIOUSDIR]"/>
     <InstallUISequence>
-      <Custom Action="UsePreviousDir" After="AppSearch">PREVIOUSDIR AND NOT INSTALLDIR</Custom>
+      <Custom Action="UsePreviousDir" After="AppSearch">PREVIOUSDIR AND NOT INSTALLDIR{#if !wix.directoryChoice} AND Installed{/if}</Custom>
     </InstallUISequence>
     <InstallExecuteSequence>
-      <Custom Action="UsePreviousDir" After="AppSearch">PREVIOUSDIR AND NOT INSTALLDIR</Custom>
+      <Custom Action="UsePreviousDir" After="AppSearch">PREVIOUSDIR AND NOT INSTALLDIR{#if !wix.directoryChoice} AND Installed{/if}</Custom>
     </InstallExecuteSequence>
     {/if}
     {#if wix.icons}
@@ -67,6 +71,24 @@
     <InstallExecuteSequence>
       {#for execution in wix.executions}
       <Custom Action="{execution.id}" Sequence="{execution.sequence}">{execution.condition}</Custom>
+      {/for}
+    </InstallExecuteSequence>
+    {/if}
+    {#if wix.cleanup}
+
+    <!-- Removes directories with everything in them after an uninstall. That cannot be undone, so it only starts when the
+         uninstall was successful. Windows does not run such actions if it cannot undo installations in general. Then the
+         other ones run at the end of the uninstall. -->
+    <CustomAction Id="SetCleanupProgram" Property="CleanupProgram" Value="[{#if wix.win64 == 'yes'}System64Folder{#else}SystemFolder{/if}]cmd.exe"/>
+    {#for cleanup in wix.cleanup}
+    <CustomAction Id="{cleanup.id}" Property="CleanupProgram" ExeCommand="{cleanup.arguments}" Execute="commit" Impersonate="{#if wix.config.perMachine}no{#else}yes{/if}" Return="ignore"/>
+    <CustomAction Id="{cleanup.id}NoRollback" Property="CleanupProgram" ExeCommand="{cleanup.arguments}" Execute="deferred" Impersonate="{#if wix.config.perMachine}no{#else}yes{/if}" Return="ignore"/>
+    {/for}
+    <InstallExecuteSequence>
+      <Custom Action="SetCleanupProgram" After="CostFinalize">REMOVE</Custom>
+      {#for cleanup in wix.cleanup}
+      <Custom Action="{cleanup.id}" Sequence="{cleanup.sequence}">{cleanup.condition} AND NOT RollbackDisabled</Custom>
+      <Custom Action="{cleanup.id}NoRollback" Sequence="{cleanup.sequence + 1}">{cleanup.condition} AND RollbackDisabled</Custom>
       {/for}
     </InstallExecuteSequence>
     {/if}

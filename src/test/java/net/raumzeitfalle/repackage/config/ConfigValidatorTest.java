@@ -6,6 +6,7 @@ import static net.raumzeitfalle.repackage.TestConfigs.zip;
 
 import java.util.Collections;
 import java.util.List;
+import java.util.stream.IntStream;
 
 import net.raumzeitfalle.repackage.TestConfigs;
 import org.junit.jupiter.api.Test;
@@ -34,7 +35,7 @@ class ConfigValidatorTest {
 
     @Test
     void packagesAre64BitByDefault() {
-        assertEquals(Arch.X64, new InstallerConfig(null, null, null, null, Scope.PER_USER, null, null, null, null, null, null,
+        assertEquals(Arch.X64, new InstallerConfig(null, null, null, null, Scope.PER_USER, null, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null).arch());
     }
 
@@ -42,7 +43,7 @@ class ConfigValidatorTest {
     void reportsEveryProblemWithItsField() {
         assertEquals(
                 List.of("name", "manufacturer", "version", "upgradeCode", "scope", "zip"),
-                fields(new InstallerConfig(null, null, null, null, null, null, null, null, null, null, null, null, null, null,
+                fields(new InstallerConfig(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
                         null, null, null, null, null)));
         assertEquals(
                 List.of("shortcuts[0].target", "shortcuts[1].name", "shortcuts[1].target", "environment[0].name",
@@ -59,7 +60,7 @@ class ConfigValidatorTest {
             "1.0-SNAPSHOT,false" })
     void checksVersion(String version, boolean valid) {
         InstallerConfig config = new InstallerConfig("App", "Acme", version, TestConfigs.UPGRADE_CODE,
-                Scope.PER_MACHINE, Arch.X86, UserLocation.LOCAL, "", "", "", "", null, null, null, null, null, null, null,
+                Scope.PER_MACHINE, Arch.X86, UserLocation.LOCAL, "", "", "", "", null, null, null, null, null, null, null, null,
                 zip(false, "a.txt"));
 
         assertEquals(valid ? List.of() : List.of("version"), fields(config));
@@ -108,6 +109,36 @@ class ConfigValidatorTest {
                 new Execution(program, arguments, null, false, false));
 
         assertEquals(problem == null ? List.of() : List.of("executions[0]." + problem), fields(config));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "[INSTALLDIR]Lib            | true",
+            "[installdir]\\Lib/site [1]\\ | true",
+            "Scripts                    | true",
+            "[INSTALLDIR]               | true",
+            "                           | false",
+            "[INSTALLDIR]..\\Other      | false",
+            "..                         | false",
+            "C:\\Windows                 | false",
+            "\\Windows                   | false",
+            "[WindowsFolder]Temp        | false",
+            "[INSTALLDIR]%TEMP%         | false",
+            "Lib*                       | false" })
+    void checksFoldersOfTheCleanup(String directory, boolean valid) {
+        InstallerConfig config = TestConfigs.withCleanup(TestConfigs.withZip(false, "a.exe"), directory);
+
+        assertEquals(valid ? List.of() : List.of("cleanup[0].directory"), fields(config));
+    }
+
+    /** Windows limits the length of a command. */
+    @ParameterizedTest
+    @CsvSource({ "40,true", "50,false" })
+    void limitsTheFoldersOfTheCleanup(int count, boolean valid) {
+        String[] directories = IntStream.range(0, count).mapToObj(i -> "directory" + i).toArray(String[]::new);
+
+        assertEquals(valid ? List.of() : List.of("cleanup"),
+                fields(TestConfigs.withCleanup(TestConfigs.withZip(false, "a.exe"), directories)));
     }
 
     /** There are not more sequence numbers in the MSI. */

@@ -17,6 +17,7 @@ public record WixDocument(
         List<Icon> icons,
         List<Media> media,
         List<Execution> executions,
+        List<Cleanup> cleanup,
         List<List<String>> features) {
 
     /** A directory and its components; the parent is either listed before or one of the predefined folders. */
@@ -71,6 +72,15 @@ public record WixDocument(
     public record Execution(String id, int sequence, String command, String result, String condition) {
     }
 
+    /**
+     * A command that removes directories after an uninstall.
+     *
+     * @param arguments those of cmd.exe
+     * @param condition when it runs
+     */
+    public record Cleanup(String id, int sequence, String arguments, String condition) {
+    }
+
     /** The default is a single cabinet in the MSI. */
     public boolean specialMedia() {
         return media.size() > 1 || !media.getFirst().embedded().equals("yes");
@@ -99,6 +109,11 @@ public record WixDocument(
 
     public boolean directoryChoice() {
         return config.dialogs().choosesDirectory();
+    }
+
+    /** Whether the MSI has to find the installation directory of an earlier installation again. */
+    public boolean rememberDirectory() {
+        return directoryChoice() || !cleanup.isEmpty();
     }
 
     public boolean license() {

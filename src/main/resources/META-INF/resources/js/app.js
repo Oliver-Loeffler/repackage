@@ -22,6 +22,7 @@ const emptyState = () => ({
   environment: [],
   extras: [],
   executions: [],
+  cleanup: [],
   banner: null,
   background: null,
   licenseFile: null,
@@ -89,6 +90,8 @@ function renderSuggestions() {
   const sorted = [...paths.values()].sort((a, b) => rank(a) - rank(b) || compare(a, b));
   const options = list => list.slice(0, 2000).map(path => new Option('', path));
   $('package-files').replaceChildren(...options(sorted));
+  const folders = [...new Set(sorted.filter(path => path.includes('/')).map(path => segments(path)[0]))];
+  $('package-folders').replaceChildren(...options(['[INSTALLDIR]', ...folders.map(name => `[INSTALLDIR]${name}`)]));
   $('package-programs').replaceChildren(...options(sorted.filter(path => /\.exe$/i.test(path))));
   // Real icons first, packages may have many other images.
   const icon = path => /\.ico$/i.test(path);
@@ -372,6 +375,24 @@ $('add-execution').addEventListener('click', () => {
   $('executions').tBodies[0].lastElementChild.querySelector('input').focus();
 });
 
+/* Cleanup after an uninstall */
+
+function renderCleanup() {
+  $('cleanup').hidden = state.cleanup.length === 0;
+  $('cleanup').tBodies[0].replaceChildren(...state.cleanup.map((item, i) => {
+    const row = clone('cleanup-row');
+    bind(row, item, `cleanup[${i}]`);
+    removeButton(row, state.cleanup, item, renderCleanup);
+    return row;
+  }));
+}
+
+$('add-cleanup').addEventListener('click', () => {
+  state.cleanup.push({ directory: '' });
+  renderCleanup();
+  $('cleanup').tBodies[0].lastElementChild.querySelector('input').focus();
+});
+
 /* Dialogs */
 
 function renderDialogFile(key, inputId) {
@@ -445,6 +466,7 @@ function collect() {
       upload: item.directory ? null : upload(item),
     })),
     executions: state.executions,
+    cleanup: state.cleanup,
     dialogs: {
       wizard: $('wizard').checked,
       directoryChoice: $('directory-choice').checked,
@@ -477,6 +499,7 @@ function apply(config) {
   state.shortcuts = config.shortcuts.map(({ iconUpload, ...shortcut }) => ({ ...shortcut, icon: missing(iconUpload) }));
   state.extras = config.extras.map(({ upload, ...item }) => ({ ...item, ...missing(upload) }));
   state.executions = config.executions ?? []; // older configurations do not have it
+  state.cleanup = config.cleanup ?? [];
   $('wizard').checked = config.dialogs.wizard;
   $('directory-choice').checked = config.dialogs.directoryChoice === true;
   $('license-text').value = config.dialogs.licenseText;
@@ -695,7 +718,7 @@ const FIELD_NAMES = {
   arch: 'Architecture', userLocation: 'Location', subdirectory: 'Subfolder', startMenuFolder: 'Start menu folder',
   fileName: 'File name', iconPath: 'Icon', zip: 'ZIP file', server: 'Server', 'packaging.stripDebug': 'Debug symbols', 'packaging.cabinets': 'Cabinets',
 };
-const LIST_NAMES = { shortcuts: 'Start menu entry', environment: 'Environment variable', extras: 'Additional file', executions: 'Execution', dialogs: 'Dialogs' };
+const LIST_NAMES = { shortcuts: 'Start menu entry', environment: 'Environment variable', extras: 'Additional file', executions: 'Execution', cleanup: 'Cleanup', dialogs: 'Dialogs' };
 
 function describe(field) {
   const [, list, index] = field.match(/^(\w+)(?:\[(\d+)])?/);
@@ -768,6 +791,7 @@ function render() {
   renderVariables();
   renderShortcuts();
   renderExecutions();
+  renderCleanup();
   renderDialogs();
 }
 

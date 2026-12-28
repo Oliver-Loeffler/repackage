@@ -9,6 +9,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
 
+import net.raumzeitfalle.repackage.config.InstallerConfig.Cleanup;
 import net.raumzeitfalle.repackage.config.InstallerConfig.EnvironmentVariable;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Execution;
 import net.raumzeitfalle.repackage.config.InstallerConfig.ExtraItem;
@@ -28,6 +29,8 @@ public final class ConfigValidator {
 
     /** The range of the sequence numbers in the MSI that is free for them. */
     private static final int MAX_EXECUTIONS = 99;
+    /** Windows allows 8191 characters for a command, and this leaves some for the rest of it. */
+    private static final int MAX_CLEANUP_COMMAND = 7000;
 
     private final InstallerConfig config;
     private final Payload payload;
@@ -52,6 +55,7 @@ public final class ConfigValidator {
         validator.checkEnvironment();
         validator.checkExtras();
         validator.checkExecutions();
+        validator.checkCleanup();
         validator.problems.addAll(payload.problems());
         if (payload.files().isEmpty() && !zipOptional) {
             validator.add("zip", "there are no files to install, select a ZIP file");
@@ -178,6 +182,32 @@ public final class ConfigValidator {
             if (!extra.directory() && extra.upload() == null) {
                 add("extras[" + i + "].path", "the file has to be selected again");
             }
+        }
+    }
+
+    private void checkCleanup() {
+        int length = 0;
+        for (int i = 0; i < config.cleanup().size(); i++) {
+            Cleanup cleanup = config.cleanup().get(i);
+            String field = "cleanup[" + i + "].directory";
+            String path = cleanup.path();
+            if (cleanup.everything()) {
+                continue;
+            }
+            if (path.startsWith("[")) {
+                add(field, "must be [INSTALLDIR] or a folder in it, for example [INSTALLDIR]Lib");
+            } else if (path.contains("%")) {
+                add(field, "must not contain %");
+            } else {
+                addIfPresent(field, WindowsPath.problemWithPath(path));
+            }
+            // The command contains each folder and its parents, with the path of the installation directory.
+            for (int depth = WindowsPath.segments(path).size(); depth > 0; depth--) {
+                length += 150 + path.length();
+            }
+        }
+        if (length > MAX_CLEANUP_COMMAND) {
+            add("cleanup", "there are too many folders for one command, use a common parent folder or [INSTALLDIR]");
         }
     }
 

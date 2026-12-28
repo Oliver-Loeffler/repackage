@@ -44,6 +44,7 @@ main { flex: 1; min-height: 0; padding: .75rem; }
 #panel-startmenu { grid-area: startmenu; }
 #panel-files { grid-area: files; }
 .page, .page > .card { height: 100%; }
+#view-executions { display: grid; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); gap: .75rem; }
 
 .panel { min-height: 0; }
 .panel > .card-header { display: flex; flex: none; align-items: center; flex-wrap: wrap; gap: .25rem .5rem; min-height: 3rem; padding: .4rem 1rem; }
@@ -87,6 +88,7 @@ main { flex: 1; min-height: 0; padding: .75rem; }
 @media (max-width: 900px), (max-height: 520px) {
   html, body { height: auto; min-height: 100%; }
   .quadrants { height: auto; grid-template: "application" auto "startmenu" auto "environment" auto "files" auto / minmax(0, 1fr); }
+  #view-executions { height: auto; grid-template-rows: auto auto; }
   .button-bar { position: sticky; z-index: 10; bottom: 0; background: var(--bs-tertiary-bg); }
   .console { min-height: 50vh; }
 }

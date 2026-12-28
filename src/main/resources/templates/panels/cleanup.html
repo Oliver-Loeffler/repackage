@@ -1,0 +1,31 @@
+<section class="card panel" aria-labelledby="cleanup-title">
+  <div class="card-header">
+    <h2 id="cleanup-title" class="h6 mb-0">Cleanup after an uninstall</h2>
+    <button type="button" id="add-cleanup" class="btn btn-outline-secondary btn-sm ms-auto">Add folder</button>
+  </div>
+  <div class="card-body">
+    <table id="cleanup" class="table table-sm table-borderless" hidden>
+      <thead class="text-body-secondary"><tr><th>Folder</th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="text-body-secondary">
+      <p class="mb-2">
+        An uninstall only removes the files of the package. These folders are deleted afterwards <strong>with everything in
+        them</strong>, also with files that programs or users have added, for example <code>[INSTALLDIR]Lib</code> and
+        <code>[INSTALLDIR]Scripts</code>. The installation folder is deleted as well if it is empty then.
+      </p>
+      <p class="mb-2">
+        Only <code>[INSTALLDIR]</code> deletes the whole installation folder. As a protection, that only happens if the folder
+        still has the name from the tab Setup, and not for example with <code>D:\</code>.
+      </p>
+      <p class="mb-0">Upgrades and repairs do not delete anything here. Files that are in use stay.</p>
+    </div>
+  </div>
+</section>
+
+<template id="cleanup-row">
+  <tr>
+    <td><input data-key="directory" class="form-control form-control-sm font-monospace" list="package-folders" aria-label="Folder" placeholder="[INSTALLDIR]Lib" spellcheck="false"></td>
+    <td><button type="button" class="btn-close" data-action="remove" aria-label="Remove folder" title="Remove"></button></td>
+  </tr>
+</template>

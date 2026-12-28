@@ -67,6 +67,7 @@
     </div>
     <div role="tabpanel" id="view-executions" class="page" aria-labelledby="tab-executions" hidden>
       {#include panels/executions /}
+      {#include panels/cleanup /}
     </div>
     <div role="tabpanel" id="view-build" class="page" aria-labelledby="tab-build" hidden>
       {#include panels/build /}
@@ -88,6 +89,7 @@
   <datalist id="package-files"></datalist>
   <datalist id="package-icons"></datalist>
   <datalist id="package-programs"></datalist>
+  <datalist id="package-folders"></datalist>
 
   <template id="icon-input">
     <div class="input-group input-group-sm">

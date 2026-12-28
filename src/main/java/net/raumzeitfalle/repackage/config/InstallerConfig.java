@@ -30,6 +30,7 @@ public record InstallerConfig(
         List<EnvironmentVariable> environment,
         List<ExtraItem> extras,
         List<Execution> executions,
+        List<Cleanup> cleanup,
         Dialogs dialogs,
         Packaging packaging,
         Zip zip) implements IconChoice {
@@ -48,6 +49,7 @@ public record InstallerConfig(
         environment = copy(environment);
         extras = copy(extras);
         executions = copy(executions);
+        cleanup = copy(cleanup);
         dialogs = dialogs == null ? new Dialogs(false, false, null, null, "", null) : dialogs;
         packaging = packaging == null ? new Packaging(null, null, false, false) : packaging;
         zip = zip == null ? new Zip("", false, List.of()) : zip;
@@ -109,6 +111,30 @@ public record InstallerConfig(
         /** Undo the installation. */
         CANCEL,
         CONTINUE
+    }
+
+    /**
+     * A directory that an uninstall removes with everything in it, also with files that are not part of the package.
+     *
+     * @param directory a path below the installation directory, with or without [INSTALLDIR] before it; only [INSTALLDIR]
+     *        means the installation directory itself
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Cleanup(String directory) {
+        private static final String PREFIX = "(?i)^\\[INSTALLDIR][/\\\\]*";
+
+        public Cleanup {
+            directory = trim(directory);
+        }
+
+        /** The path below the installation directory, which is empty for the installation directory itself. */
+        public String path() {
+            return directory.replaceFirst(PREFIX, "");
+        }
+
+        public boolean everything() {
+            return !directory.isEmpty() && path().isEmpty();
+        }
     }
 
     /**
@@ -217,7 +243,7 @@ public record InstallerConfig(
 
     public InstallerConfig withZipEntries(List<ZipItem> entries) {
         return new InstallerConfig(name, manufacturer, version, upgradeCode, scope, arch, userLocation, subdirectory,
-                startMenuFolder, fileName, iconPath, iconUpload, shortcuts, environment, extras, executions, dialogs,
+                startMenuFolder, fileName, iconPath, iconUpload, shortcuts, environment, extras, executions, cleanup, dialogs,
                 packaging, new Zip(zip.fileName(), zip.stripRoot(), entries));
     }
 

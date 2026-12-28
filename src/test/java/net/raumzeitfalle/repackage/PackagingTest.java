@@ -176,7 +176,7 @@ class PackagingTest {
     void buildsX86InstallerIfDesired(Scope scope, String folder) throws Exception {
         assumeWixl();
         InstallerConfig config = new InstallerConfig("My App", "Acme", "1.2.3", TestConfigs.UPGRADE_CODE, scope,
-                Arch.X86, UserLocation.LOCAL, "", "", "", "", null, null, null, null, null, null, null, null);
+                Arch.X86, UserLocation.LOCAL, "", "", "", "", null, null, null, null, null, null, null, null, null);
 
         JsonPath job = build(config, Map.of("zip", zip(Map.of("a.txt", "a"))), true);
 
@@ -301,6 +301,47 @@ class PackagingTest {
             assertTrue(Integer.parseInt(sequence.get(before).get(1)) < 6500, before);
         }
         assertTrue(Integer.parseInt(sequence.get("InstallFinalize").get(1)) > 6502);
+    }
+
+    /** The folders must only be deleted by a successful uninstall, and never by an upgrade. */
+    @ParameterizedTest
+    @CsvSource({ "PER_USER,1650,1138", "PER_MACHINE,3698,3186" })
+    void cleansUpAfterAnUninstall(Scope scope, String type, String typeWithoutRollback) throws Exception {
+        assumeWixl();
+        InstallerConfig config = TestConfigs.withCleanup(
+                config(scope, List.of(), List.of(), List.of(), new Dialogs(true, false, null, null, "", null), null),
+                "[INSTALLDIR]Lib", "share\\a & b [1]/ü", "[INSTALLDIR]");
+
+        JsonPath job = build(config, Map.of("zip", zip(Map.of("app.exe", "a", "Lib/x.py", "x"))), false);
+
+        assertEquals("SUCCEEDED", job.getString("status"), () -> job.getString("lines.text"));
+        Path msi = download(job, "setup.msi");
+        String delete = ") do rmdir /s /q \"%~fd\" & if exist \"%~fd\" rmdir /s /q \"\\\\?\\%~fd\") & for %d in (";
+        String share = "\"[INSTALLDIR]share";
+        String above = table(msi, "Directory").stream().filter(row -> row[2].endsWith("Acme")).findFirst().orElseThrow()[0];
+        String empty = "\"[INSTALLDIR].\" \"[" + above + "].\") do rmdir \"%~fd\"\"";
+        String folders = "/d /s /c \"(for %d in (\"[INSTALLDIR]Lib\" " + share + "\\a & b [\\[]1[\\]]\\ü\"" + delete
+                + share + "\\a & b [\\[]1[\\]]\" " + share + "\" " + empty;
+        String everything = "/d /s /c \"(for %d in (\"[INSTALLDIR].\"" + delete + empty;
+        Map<String, List<String>> actions = table(msi, "CustomAction").stream()
+                .collect(Collectors.toMap(row -> row[0], row -> List.of(row).subList(1, 4)));
+        assertEquals(List.of("51", "CleanupProgram", "[System64Folder]cmd.exe"), actions.get("SetCleanupProgram"));
+        assertEquals(List.of(type, "CleanupProgram", folders), actions.get("Cleanup"));
+        assertEquals(List.of(typeWithoutRollback, "CleanupProgram", folders), actions.get("CleanupNoRollback"));
+        assertEquals(List.of(type, "CleanupProgram", everything), actions.get("CleanupAll"));
+        assertEquals(List.of(typeWithoutRollback, "CleanupProgram", everything), actions.get("CleanupAllNoRollback"));
+
+        Map<String, String> conditions = table(msi, "InstallExecuteSequence").stream()
+                .collect(Collectors.toMap(row -> row[0], row -> row[1]));
+        String uninstall = "REMOVE=\"ALL\" AND NOT UPGRADINGPRODUCTCODE";
+        assertEquals(uninstall + " AND NOT RollbackDisabled", conditions.get("Cleanup"));
+        assertEquals(uninstall + " AND RollbackDisabled", conditions.get("CleanupNoRollback"));
+        // Not if somebody has installed the application into D:\, for example.
+        assertEquals(uninstall + " AND INSTALLDIR ~>> \"\\My App\\\" AND NOT RollbackDisabled", conditions.get("CleanupAll"));
+        // The uninstall has to know the directory.
+        assertEquals("PREVIOUSDIR AND NOT INSTALLDIR AND Installed", conditions.get("UsePreviousDir"));
+        assertTrue(table(msi, "Registry").stream()
+                .anyMatch(row -> row[3].equals("regInstallDir") && row[4].equals("[INSTALLDIR]")));
     }
 
     private List<List<String>> executions(Path msi) throws Exception {
@@ -649,7 +690,7 @@ class PackagingTest {
         InstallerConfig complete = new InstallerConfig(config.name(), config.manufacturer(), config.version(),
                 config.upgradeCode(), config.scope(), config.arch(), config.userLocation(), config.subdirectory(),
                 config.startMenuFolder(), config.fileName(), config.iconPath(), config.iconUpload(), config.shortcuts(),
-                config.environment(), config.extras(), config.executions(), config.dialogs(),
+                config.environment(), config.extras(), config.executions(), config.cleanup(), config.dialogs(),
                 config.packaging(),
                 new Zip("app.zip", stripRoot, List.of()));
         var request = given().multiPart("config", "config.json", json.writeValueAsBytes(complete), "application/json");

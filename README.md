@@ -150,7 +150,25 @@ have to run then, and with which arguments. For example, `python.exe` with
   restricted on a computer, such a program fails. The option does not change the windows of other programs. It is
   experimental: so far it was only tested in Wine with PowerShell 7.4, not on Windows with its PowerShell 5.1.
 - The environment variables of the package are not visible for the programs yet.
-- An uninstall does not remove files that the programs have created, and also keeps the folders with such files.
+- An uninstall does not remove files that the programs have created, and also keeps the folders with such files, unless a
+  [cleanup](#cleanup-after-an-uninstall) is defined.
+
+## Cleanup after an uninstall
+
+Windows only removes the files of the package. Files that were added later stay, for example packages that `pip` has
+installed, and so do their folders. The tab *Executions* defines which folders an uninstall deletes with everything in them,
+for example `[INSTALLDIR]Lib` and `[INSTALLDIR]Scripts`.
+
+- The folders are deleted after the uninstall was successful, because that cannot be undone. If it fails or is canceled, all
+  files stay.
+- The installation folder and the folders above it, such as the one of the manufacturer, are deleted if they are empty then.
+- `[INSTALLDIR]` alone deletes the whole installation folder. This only happens if its name is still that of the subfolder in
+  the tab *Setup*. So if somebody has installed the application into `D:\`, the other files there stay.
+- Single folders are always deleted. If somebody selects a folder that already has a folder `Lib`, for example, an uninstall
+  also deletes the other files in it.
+- Upgrades do not delete anything, so added files are still there in the new version. Repairs do not delete anything either.
+- Only folders below the installation folder are possible.
+- Files that are in use stay, with their folders. A console window is visible while the folders are deleted.
 
 ## Icons
 
