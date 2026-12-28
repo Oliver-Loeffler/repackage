@@ -241,10 +241,11 @@ class SymbolStripper {
         }
     }
 
-    private static long packedSize(Path file) throws IOException {
+    private static long packedSize(Path file) throws IOException, InterruptedException {
         Deflater deflater = new Deflater();
-        try (DeflaterOutputStream out = new DeflaterOutputStream(OutputStream.nullOutputStream(), deflater)) {
-            Files.copy(file, out);
+        try (InputStream in = Files.newInputStream(file);
+                DeflaterOutputStream out = new DeflaterOutputStream(OutputStream.nullOutputStream(), deflater)) {
+            Interruptible.copy(in, out);
             out.finish();
             return deflater.getBytesWritten();
         } finally {

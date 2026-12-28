@@ -7,15 +7,14 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.LinkedBlockingQueue;
+import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
 
@@ -56,7 +55,7 @@ public class PackagingService {
     private final IconConverter icons;
     private final WixGenerator generator;
     private final BundleWriter bundleWriter;
-    private final ExecutorService executor;
+    private final ThreadPoolExecutor executor;
     private final Map<String, Job> jobs = new ConcurrentHashMap<>();
 
     public PackagingService(PackagingConfig settings, WorkDirectory workDirectory, MsiTools tools,
@@ -68,8 +67,8 @@ public class PackagingService {
         this.stripper = stripper;
         this.icons = icons;
         this.generator = generator;
-        this.executor = Executors.newFixedThreadPool(settings.maxConcurrentBuilds(),
-                Thread.ofPlatform().name("packaging-", 0).factory());
+        this.executor = new ThreadPoolExecutor(settings.maxConcurrentBuilds(), settings.maxConcurrentBuilds(), 0,
+                TimeUnit.SECONDS, new LinkedBlockingQueue<>(), Thread.ofPlatform().name("packaging-", 0).factory());
     }
 
     /** Stops the running builds and waits until they have deleted their files. */
@@ -114,16 +113,14 @@ public class PackagingService {
     public Job submit(Job.Goal goal, InstallerConfig config, Map<String, Path> uploadedFiles) throws IOException {
         Job job = new Job(goal, config, workDirectory.path());
         try {
-            Map<String, Path> uploads = new HashMap<>();
             Files.createDirectories(job.uploads());
             for (var upload : uploadedFiles.entrySet()) {
-                Path target = job.uploads().resolve(Integer.toString(uploads.size()));
+                Path target = job.uploads().resolve(Integer.toString(job.files().size()));
                 Files.move(upload.getValue(), target);
-                uploads.put(upload.getKey(), target);
+                job.files().put(upload.getKey(), target);
             }
-            job.log().info("Waiting for a free slot");
             jobs.put(job.id(), job);
-            executor.execute(() -> run(job, uploads));
+            enqueue(job);
             return job;
         } catch (IOException | RuntimeException e) {
             jobs.remove(job.id());
@@ -133,34 +130,116 @@ public class PackagingService {
         }
     }
 
-    private void run(Job job, Map<String, Path> uploads) {
-        job.status(Job.Status.RUNNING);
+    private void enqueue(Job job) {
+        job.log().info("Waiting for a free slot");
+        executor.execute(new Task(job));
+    }
+
+    /** A job in the queue of the executor. Tasks for the same job are equal, so that it can be found there. */
+    private final class Task implements Runnable {
+
+        private final Job job;
+
+        Task(Job job) {
+            this.job = job;
+        }
+
+        @Override
+        public void run() {
+            PackagingService.this.run(job);
+        }
+
+        @Override
+        public boolean equals(Object other) {
+            return other instanceof Task task && task.job == job;
+        }
+
+        @Override
+        public int hashCode() {
+            return job.hashCode();
+        }
+    }
+
+    /**
+     * Stops a job, unless it has already finished. Everything that it has created is deleted, but the uploaded files stay.
+     * This does not wait for the end of a running job.
+     */
+    public void cancel(Job job) {
+        if (job.cancel() && executor.remove(new Task(job))) {
+            finish(job, Job.Status.CANCELLED, null);
+        }
+    }
+
+    /**
+     * Starts a cancelled job again, with the same settings and files.
+     *
+     * @return false if the job is not cancelled
+     */
+    public boolean restart(Job job) throws IOException {
+        if (!job.reset()) {
+            return false;
+        }
+        enqueue(job);
+        return true;
+    }
+
+    private void run(Job job) {
+        if (!job.begin()) {
+            finish(job, Job.Status.CANCELLED, null);
+            return;
+        }
         Job.Status result = Job.Status.FAILED;
+        String error = null;
+        Throwable unexpected = null;
+        try {
+            build(job, job.files());
+            result = Job.Status.SUCCEEDED;
+        } catch (PackagingException e) {
+            error = e.getMessage();
+        } catch (InterruptedException e) {
+            error = "The application is shutting down";
+        } catch (Exception | Error e) {
+            // Also errors like OutOfMemoryError: they only affect this job, and the user has to see them.
+            error = "Unexpected error: " + e;
+            unexpected = e;
+        }
+        if (job.end()) {
+            // Any error is a consequence of that.
+            finish(job, Job.Status.CANCELLED, null);
+            return;
+        }
+        if (unexpected != null) {
+            LOG.errorf(unexpected, "Job %s failed", job.id());
+        }
+        finish(job, result, error);
+    }
+
+    /** Deletes what is not needed any more. The status is set at the end, so nobody can see a job that is half finished. */
+    private void finish(Job job, Job.Status result, String error) {
         try (JobLog log = job.log()) {
-            try {
-                build(job, uploads);
-                result = Job.Status.SUCCEEDED;
-            } catch (PackagingException e) {
-                log.add(Stream.STDERR, e.getMessage());
-            } catch (InterruptedException e) {
-                log.add(Stream.STDERR, "The application is shutting down");
-            } catch (Exception | Error e) {
-                // Also errors like OutOfMemoryError: they only affect this job, and the user has to see them.
-                LOG.errorf(e, "Job %s failed", job.id());
-                log.add(Stream.STDERR, "Unexpected error: " + e);
+            if (error != null) {
+                log.add(Stream.STDERR, error);
             }
-            log.info(result == Job.Status.SUCCEEDED ? "Finished" : "Packaging failed");
+            log.info(switch (result) {
+                case SUCCEEDED -> "Finished";
+                case CANCELLED -> "Cancelled. The uploaded files are kept, so the job can be restarted";
+                default -> "Packaging failed";
+            });
         } catch (IOException | UncheckedIOException e) {
             LOG.warnf(e, "Cannot write the log of job %s", job.id());
         } finally {
-            workDirectory.delete(job.uploads());
             workDirectory.delete(job.sources());
             workDirectory.delete(job.temporary());
             workDirectory.delete(job.installerDirectory());
-            if (result == Job.Status.FAILED) {
+            if (result != Job.Status.SUCCEEDED) {
                 workDirectory.delete(job.msiFile());
                 workDirectory.delete(job.bundleFile());
                 workDirectory.delete(job.installerArchive());
+            }
+            if (result == Job.Status.CANCELLED) {
+                workDirectory.delete(job.wxsFile());
+            } else {
+                workDirectory.delete(job.uploads());
             }
             job.status(result);
         }
@@ -358,8 +437,9 @@ public class PackagingService {
 
     private void runTool(Job job, Consumer<String> stdout, List<String> command)
             throws PackagingException, InterruptedException {
+        JobLog log = job.log();
         int exitCode = ToolRunner.run(command, job.sources(), settings.toolTimeout(), stdout,
-                line -> job.log().add(Stream.STDERR, line));
+                line -> log.add(Stream.STDERR, line));
         if (exitCode != 0) {
             throw new PackagingException(command.getFirst() + " failed with exit code " + exitCode);
         }

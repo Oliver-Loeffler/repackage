@@ -116,6 +116,10 @@ The browser downloads it as soon as it is complete. It also works if no ZIP file
 
 If there are several jobs, the tab *Build* has a list to switch between them.
 
+*Cancel job* stops a job that is waiting or running, for an MSI as well as for a bundle. Everything that it has created is
+deleted, but the uploaded files stay on the server. *Restart job* starts it again with the same settings and files, without
+another upload.
+
 ## Icons
 
 The application and each entry in the start menu can have an icon, which is uploaded or a file of the package. Windows
@@ -201,11 +205,13 @@ To use another tool, set `repackage.strip`. ARM64 programs need one that support
 
 Uploads and jobs are stored in `repackage.work-dir`, by default `/var/tmp/repackage`.
 
-- When a job ends, for whatever reason, its uploads and unpacked files are deleted. The result and the log stay for
+- When a job succeeds or fails, its uploads and unpacked files are deleted. The result and the log stay for
   `repackage.retention` (24 hours), but not longer than the application runs.
+- When a job is cancelled, its uploads stay for the same time, so that it can be restarted. Everything else except for the
+  log is deleted.
 - The start deletes everything that is left from a previous run, for example after a crash or power failure. It does not
   do that while another instance uses the same directory; each one holds a lock on the file `lock` there.
-- New jobs are rejected if they would leave less than `repackage.min-free-space` (1 GB) on the disk.
+- New jobs are rejected if they would leave less than `repackage.min-free-space` (2 GB) on the disk.
 
 ## Good to know
 

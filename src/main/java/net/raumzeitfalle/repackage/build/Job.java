@@ -4,7 +4,9 @@ import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import net.raumzeitfalle.repackage.config.FileNames;
@@ -23,10 +25,15 @@ public final class Job {
     }
 
     public enum Status {
-        QUEUED, RUNNING, SUCCEEDED, FAILED;
+        QUEUED, RUNNING,
+        /** The user has cancelled the job, but it has not stopped yet. */
+        CANCELLING,
+        SUCCEEDED, FAILED,
+        /** Only the uploaded files and the log are left. The job can be started again. */
+        CANCELLED;
 
         public boolean finished() {
-            return this == SUCCEEDED || this == FAILED;
+            return this == SUCCEEDED || this == FAILED || this == CANCELLED;
         }
     }
 
@@ -38,8 +45,12 @@ public final class Job {
     private final Goal goal;
     private final InstallerConfig config;
     private final Path directory;
-    private final JobLog log;
+    /** The uploaded files by the keys that the configuration uses for them. */
+    private final Map<String, Path> files = new HashMap<>();
+    private volatile JobLog log;
     private volatile Status status = Status.QUEUED;
+    /** The thread that can be interrupted to stop the job. */
+    private Thread thread;
 
     Job(Goal goal, InstallerConfig config, Path workDirectory) throws IOException {
         this.goal = goal;
@@ -72,8 +83,62 @@ public final class Job {
         return status;
     }
 
-    void status(Status status) {
+    synchronized void status(Status status) {
         this.status = status;
+    }
+
+    Map<String, Path> files() {
+        return files;
+    }
+
+    /**
+     * Has to be called by the thread that does the work.
+     *
+     * @return false if the job was cancelled before
+     */
+    synchronized boolean begin() {
+        if (status == Status.CANCELLING) {
+            return false;
+        }
+        status = Status.RUNNING;
+        thread = Thread.currentThread();
+        return true;
+    }
+
+    /**
+     * Has to be called by the same thread when the work is done or has failed. The job cannot be cancelled after that.
+     *
+     * @return whether it was cancelled
+     */
+    synchronized boolean end() {
+        thread = null;
+        if (status != Status.CANCELLING) {
+            return false;
+        }
+        Thread.interrupted(); // the thread is used for other jobs
+        return true;
+    }
+
+    /** @return false if there is nothing to cancel any more */
+    synchronized boolean cancel() {
+        if (status != Status.QUEUED && (status != Status.RUNNING || thread == null)) {
+            return false;
+        }
+        status = Status.CANCELLING;
+        if (thread != null) {
+            thread.interrupt();
+        }
+        return true;
+    }
+
+    /** @return false if the job is not cancelled, and cannot be started again */
+    synchronized boolean reset() throws IOException {
+        if (status != Status.CANCELLED) {
+            return false;
+        }
+        log = new JobLog(logFile());
+        status = Status.QUEUED;
+        return true;
     }
 
     Path uploads() {

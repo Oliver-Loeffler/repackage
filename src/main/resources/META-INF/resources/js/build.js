@@ -10,8 +10,14 @@ const GOALS = {
   INSTALLER: { url: '/api/jobs', label: 'Installer' },
   BUNDLE: { url: '/api/bundles', label: 'Bundle' },
 };
-const LABELS = { QUEUED: 'Waiting…', RUNNING: 'Building…', SUCCEEDED: 'Succeeded', FAILED: 'Failed' };
-const BADGES = { QUEUED: 'secondary', RUNNING: 'info', SUCCEEDED: 'success', FAILED: 'danger' };
+const LABELS = {
+  QUEUED: 'Waiting…', RUNNING: 'Building…', CANCELLING: 'Cancelling…',
+  SUCCEEDED: 'Succeeded', FAILED: 'Failed', CANCELLED: 'Cancelled',
+};
+const BADGES = {
+  QUEUED: 'secondary', RUNNING: 'info', CANCELLING: 'secondary',
+  SUCCEEDED: 'success', FAILED: 'danger', CANCELLED: 'secondary',
+};
 
 /** The job that is shown. The others continue on the server. */
 let current = null;
@@ -74,7 +80,43 @@ function showArtifacts(id, artifacts) {
   }));
 }
 
+/** @param status of the job, or null if there is none */
+function showActions(status) {
+  $('job-cancel').hidden = !['QUEUED', 'RUNNING', 'CANCELLING'].includes(status);
+  $('job-cancel').disabled = status === 'CANCELLING';
+  $('job-restart').hidden = status !== 'CANCELLED';
+  $('job-restart').disabled = false;
+}
+
+/** Sends a request for the job that is shown. Returns whether the server got it, no matter what it does with it. */
+async function send(action) {
+  try {
+    return isLoggedIn(await fetch(`/api/jobs/${current}/${action}`, { method: 'POST' }));
+  } catch {
+    return false;
+  }
+}
+
+// The status shows what happens then. The job may finish before it is cancelled.
+$('job-cancel').addEventListener('click', async () => {
+  $('job-cancel').disabled = true;
+  if (!await send('cancel')) {
+    $('job-cancel').disabled = false;
+  }
+});
+
+$('job-restart').addEventListener('click', async () => {
+  const id = current;
+  $('job-restart').disabled = true;
+  if (!await send('restart')) {
+    $('job-restart').disabled = false;
+  } else if (current === id) {
+    showJob(id, true);
+  }
+});
+
 function reset() {
+  showActions(null);
   $('console').replaceChildren();
   $('artifacts').hidden = true;
 }
@@ -165,6 +207,7 @@ export async function showJob(id, save = false) {
       next = state.next;
       appendLines(state.lines);
       showStatus(state.status);
+      showActions(state.status);
       showArtifacts(id, state.finished ? state.artifacts : []);
       if (state.finished) {
         if (save && state.artifacts.some(artifact => artifact.file === BUNDLE_FILE)) {

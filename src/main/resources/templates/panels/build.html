@@ -2,6 +2,8 @@
   <div class="card-header">
     <h2 id="build-title" class="h6 mb-0">Build</h2>
     <span id="build-status" class="text-body-secondary" role="status">Nothing has been built yet</span>
+    <button type="button" id="job-cancel" class="btn btn-outline-secondary btn-sm ms-auto" title="Stops the job and deletes what it has created. The uploaded files are kept for a restart." hidden>Cancel job</button>
+    <button type="button" id="job-restart" class="btn btn-outline-secondary btn-sm ms-auto" title="Starts the job again with the same settings and files, without another upload" hidden>Restart job</button>
   </div>
   <div class="card-body d-flex flex-column">
     <div id="upload-row" class="d-flex align-items-center mb-3" hidden>

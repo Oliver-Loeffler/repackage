@@ -2,6 +2,7 @@ package net.raumzeitfalle.repackage.build;
 
 import java.io.DataInputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
@@ -32,14 +33,14 @@ final class Archives {
                 Stream<Path> files = Files.walk(directory)) {
             zip.setLevel(compress ? Deflater.DEFAULT_COMPRESSION : Deflater.NO_COMPRESSION);
             for (Path file : (Iterable<Path>) files.filter(Files::isRegularFile).sorted()::iterator) {
-                if (Thread.interrupted()) {
-                    throw new InterruptedException();
-                }
+                Interruptible.check();
                 String name = directory.relativize(file).toString();
                 ZipArchiveEntry entry = new ZipArchiveEntry(file, root + "/" + name);
                 entry.setUnixMode(executables.contains(name) ? 0100755 : 0100644);
                 zip.putArchiveEntry(entry);
-                Files.copy(file, zip);
+                try (InputStream in = Files.newInputStream(file)) {
+                    Interruptible.copy(in, zip);
+                }
                 zip.closeArchiveEntry();
             }
         }

@@ -25,6 +25,7 @@ public final class JobLog implements AutoCloseable {
 
     private final List<Line> lines = new ArrayList<>();
     private final Writer writer;
+    private boolean closed;
 
     JobLog(Path file) throws IOException {
         writer = Files.newBufferedWriter(file);
@@ -34,7 +35,11 @@ public final class JobLog implements AutoCloseable {
         add(Stream.INFO, text);
     }
 
+    /** Does nothing after the end of the job, when the last output of a tool that was stopped may still arrive. */
     public synchronized void add(Stream stream, String text) {
+        if (closed) {
+            return;
+        }
         if (lines.size() < MAX_LINES_IN_MEMORY) {
             lines.add(new Line(stream, text));
         } else if (lines.size() == MAX_LINES_IN_MEMORY) {
@@ -54,6 +59,7 @@ public final class JobLog implements AutoCloseable {
 
     @Override
     public synchronized void close() throws IOException {
+        closed = true;
         writer.close();
     }
 }

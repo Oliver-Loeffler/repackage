@@ -1,0 +1,189 @@
+package net.raumzeitfalle.repackage;
+
+import static io.restassured.RestAssured.given;
+import static net.raumzeitfalle.repackage.TestConfigs.config;
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.junit.jupiter.api.Assumptions.assumeTrue;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.nio.file.attribute.PosixFilePermissions;
+import java.util.List;
+import java.util.Map;
+import java.util.function.Predicate;
+
+import jakarta.inject.Inject;
+
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import net.raumzeitfalle.repackage.build.PackagingConfig;
+import net.raumzeitfalle.repackage.config.InstallerConfig;
+import net.raumzeitfalle.repackage.config.InstallerConfig.*;
+
+import io.quarkus.test.junit.QuarkusTest;
+import io.quarkus.test.junit.QuarkusTestProfile;
+import io.quarkus.test.junit.TestProfile;
+import io.restassured.path.json.JsonPath;
+import tools.jackson.databind.json.JsonMapper;
+
+/** Only one job can run at a time, and its wixl does not end as long as the file "hang" exists. */
+@QuarkusTest
+@ExtendWith(TestLogin.class)
+@TestProfile(CancelTest.HangingWixl.class)
+class CancelTest {
+
+    private static final Path DIRECTORY = Path.of("target/test-cancel").toAbsolutePath();
+    private static final Path HANG = DIRECTORY.resolve("hang");
+
+    public static class HangingWixl implements QuarkusTestProfile {
+
+        /** While it hangs, another process continues to write files. */
+        private static final String SCRIPT = """
+                #!/bin/sh
+                case "$*" in *main.wxs) if [ -e "%s" ]; then
+                  echo "wixl hangs"
+                  (while :; do mkdir -p late/$(date +%%N); done) &
+                  wait
+                fi;; esac
+                exec /usr/bin/wixl "$@"
+                """;
+
+        @Override
+        public Map<String, String> getConfigOverrides() {
+            Path wixl = DIRECTORY.resolve("wixl");
+            try {
+                Files.createDirectories(DIRECTORY);
+                Files.writeString(wixl, SCRIPT.formatted(HANG));
+                Files.setPosixFilePermissions(wixl, PosixFilePermissions.fromString("rwxr-xr-x"));
+            } catch (IOException e) {
+                throw new UncheckedIOException(e);
+            }
+            return Map.of("repackage.work-dir", DIRECTORY.resolve("jobs").toString(), "repackage.wixl", wixl.toString(),
+                    "repackage.msitools-home", "target/no-msitools", "repackage.max-concurrent-builds", "1");
+        }
+    }
+
+    @Inject
+    PackagingConfig settings;
+
+    @Inject
+    JsonMapper json;
+
+    @BeforeEach
+    void hang() throws IOException {
+        assumeTrue(Files.isExecutable(Path.of("/usr/bin/wixl")), "wixl is not installed");
+        Files.write(HANG, new byte[0]);
+    }
+
+    @AfterEach
+    void doNotHang() throws IOException {
+        Files.deleteIfExists(HANG);
+    }
+
+    @Test
+    void runningJobCanBeCancelledAndRestarted() throws Exception {
+        byte[] program = Files.readAllBytes(Path.of("src/test/resources/programs/x64.exe"));
+        String id = submit("jobs", program);
+        await(id, state -> state.getString("lines.text").contains("wixl hangs"));
+        assertTrue(files(id).containsAll(List.of("main.wxs", "sources", "uploads")));
+
+        send(id, "cancel", 204);
+
+        JsonPath cancelled = await(id, state -> state.getBoolean("finished"));
+        assertEquals("CANCELLED", cancelled.getString("status"));
+        assertEquals(List.of("build.log"), cancelled.getList("artifacts.file"));
+        assertEquals(List.of(), wixlProcesses());
+        assertEquals(List.of("build.log", "uploads"), files(id));
+        // The debug information was only removed from the copy in the package.
+        assertArrayEquals(program, Files.readAllBytes(settings.workDir().resolve("job-" + id + "/uploads/0")));
+
+        Files.delete(HANG);
+        send(id, "restart", 204);
+
+        JsonPath restarted = await(id, state -> state.getBoolean("finished"));
+        assertEquals("SUCCEEDED", restarted.getString("status"), () -> restarted.getString("lines.text"));
+        assertTrue(restarted.getString("lines.text").contains("Removed debug information from 1 programs"));
+        assertEquals(List.of("build.log", "main.wxs", "setup.msi"), files(id));
+        assertEquals(List.of("setup.msi", "build.log", "main.wxs"), restarted.getList("artifacts.file"));
+
+        // Too late for both.
+        send(id, "cancel", 204);
+        send(id, "restart", 409);
+        assertEquals("SUCCEEDED", state(id).getString("status"));
+    }
+
+    @Test
+    void waitingJobCanBeCancelledAndRestarted() throws Exception {
+        String first = submit("jobs", new byte[1]);
+        await(first, state -> state.getString("lines.text").contains("wixl hangs"));
+        String second = submit("bundles", new byte[1]);
+        send(second, "restart", 409);
+
+        send(second, "cancel", 204);
+
+        assertEquals("CANCELLED", state(second).getString("status"));
+        assertEquals(List.of("build.log", "uploads"), files(second));
+
+        send(second, "restart", 204);
+        assertEquals("QUEUED", state(second).getString("status"));
+        assertEquals("RUNNING", state(first).getString("status"));
+        send(first, "cancel", 204);
+
+        assertEquals("SUCCEEDED", await(second, state -> state.getBoolean("finished")).getString("status"));
+        assertEquals(List.of("build.log", "bundle.zip", "main.wxs"), files(second));
+        assertEquals("CANCELLED", state(first).getString("status"));
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "cancel", "restart" })
+    void unknownJobs(String action) {
+        send("x", action, 404);
+    }
+
+    private String submit(String path, byte[] file) {
+        InstallerConfig config = TestConfigs.with(config(Scope.PER_USER, List.of(), List.of(),
+                List.of(new ExtraItem("bin/app.exe", false, file.length, new Upload("app", "app.exe"))), null, null),
+                new Packaging(null, null, false, true));
+        return given().multiPart("config", "config.json", json.writeValueAsBytes(config), "application/json")
+                .multiPart("app", "app.exe", file).post("/api/" + path).then().statusCode(200).extract().path("id");
+    }
+
+    private static void send(String id, String action, int status) {
+        given().post("/api/jobs/" + id + "/" + action).then().statusCode(status);
+    }
+
+    private static JsonPath state(String id) {
+        return given().get("/api/jobs/" + id).then().statusCode(200).extract().jsonPath();
+    }
+
+    private static JsonPath await(String id, Predicate<JsonPath> condition) throws InterruptedException {
+        for (int i = 0; i < 400; i++) {
+            JsonPath state = state(id);
+            if (condition.test(state)) {
+                return state;
+            }
+            Thread.sleep(25);
+        }
+        throw new AssertionError("Too slow: " + state(id).prettify());
+    }
+
+    /** Not only the children of this process, because the system gives them another parent when wixl ends. */
+    private static List<String> wixlProcesses() {
+        return ProcessHandle.allProcesses().map(process -> process.info().commandLine().orElse(""))
+                .filter(command -> command.contains(DIRECTORY.resolve("wixl").toString())).toList();
+    }
+
+    private List<String> files(String id) throws IOException {
+        try (var files = Files.list(settings.workDir().resolve("job-" + id))) {
+            return files.map(file -> file.getFileName().toString()).sorted().toList();
+        }
+    }
+}

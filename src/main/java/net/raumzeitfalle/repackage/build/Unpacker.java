@@ -5,9 +5,11 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.security.DigestOutputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
@@ -63,9 +65,7 @@ final class Unpacker {
         List<PayloadFile> symbolFiles = new ArrayList<>();
         long saved = 0;
         for (PayloadFile file : payload.files()) {
-            if (Thread.interrupted()) {
-                throw new InterruptedException();
-            }
+            Interruptible.check();
             if (file.source() instanceof Source.FromUpload) {
                 log.info("Adding " + file.path());
             }
@@ -115,16 +115,17 @@ final class Unpacker {
     }
 
     /** @return the hash of the content if it is needed */
-    private String write(PayloadFile file, Path path, boolean hash) throws IOException, PackagingException {
+    private String write(PayloadFile file, Path path, boolean hash)
+            throws IOException, PackagingException, InterruptedException {
         MessageDigest digest = sha256();
         if (file.source() instanceof Source.FromUpload(String key)) {
-            Files.move(upload(uploads, key, file.path()), path);
+            link(upload(uploads, key, file.path()), path);
             if (!hash) {
                 return null;
             }
             try (InputStream in = Files.newInputStream(path);
                     OutputStream out = new DigestOutputStream(OutputStream.nullOutputStream(), digest)) {
-                in.transferTo(out);
+                Interruptible.copy(in, out);
             }
         } else {
             try (InputStream in = open(file.source());
@@ -134,6 +135,21 @@ final class Unpacker {
             }
         }
         return HexFormat.of().formatHex(digest.digest());
+    }
+
+    /**
+     * The uploaded file has to stay where it is, because the user can start a cancelled job again. A link needs no space,
+     * but not every file system supports it. The payload is never changed in place, only replaced, so both are the same.
+     */
+    private static void link(Path upload, Path path) throws IOException, InterruptedException {
+        try {
+            Files.createLink(path, upload);
+        } catch (UnsupportedOperationException | FileSystemException e) {
+            try (InputStream in = Files.newInputStream(upload);
+                    OutputStream out = Files.newOutputStream(path, StandardOpenOption.CREATE_NEW)) {
+                Interruptible.copy(in, out);
+            }
+        }
     }
 
     private InputStream open(Source source) throws IOException {
@@ -146,11 +162,12 @@ final class Unpacker {
 
     /** The disk space was checked with the sizes that the ZIP file claims, so a file must not be larger. */
     private static void copy(PayloadFile file, InputStream in, OutputStream out)
-            throws IOException, PackagingException {
+            throws IOException, PackagingException, InterruptedException {
         byte[] buffer = new byte[65536];
         long total = 0;
         int count;
         while ((count = in.read(buffer)) > 0) {
+            Interruptible.check();
             total += count;
             if (total > file.size()) {
                 throw new PackagingException("The ZIP file is damaged: \"" + file.path() + "\" is larger than expected");

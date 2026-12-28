@@ -11,6 +11,7 @@ import java.util.List;
 import java.util.Map;
 
 import jakarta.ws.rs.BadRequestException;
+import jakarta.ws.rs.ClientErrorException;
 import jakarta.ws.rs.Consumes;
 import jakarta.ws.rs.DefaultValue;
 import jakarta.ws.rs.GET;
@@ -128,6 +129,22 @@ public class ApiResource {
         Job.Status status = job.status();
         List<JobLog.Line> lines = job.log().linesFrom(from);
         return new JobState(status, status.finished(), lines, Math.max(from, 0) + lines.size(), job.artifacts());
+    }
+
+    /** Stops a job and deletes what it has created. It may finish before that, so this is only a request. */
+    @POST
+    @jakarta.ws.rs.Path("/jobs/{id}/cancel")
+    public void cancel(@PathParam("id") String id) {
+        packaging.cancel(job(id));
+    }
+
+    /** Starts a cancelled job again, without another upload. */
+    @POST
+    @jakarta.ws.rs.Path("/jobs/{id}/restart")
+    public void restart(@PathParam("id") String id) throws IOException {
+        if (!packaging.restart(job(id))) {
+            throw new ClientErrorException(Response.Status.CONFLICT);
+        }
     }
 
     @GET

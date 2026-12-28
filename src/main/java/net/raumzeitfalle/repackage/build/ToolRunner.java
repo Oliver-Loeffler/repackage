@@ -9,11 +9,15 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.stream.Stream;
 
 /** Runs a command line tool. */
 final class ToolRunner {
+
+    private static final Duration KILL_TIMEOUT = Duration.ofSeconds(10);
 
     private ToolRunner() {
     }
@@ -57,8 +61,18 @@ final class ToolRunner {
             err.join();
             return process.exitValue();
         } finally {
-            process.destroyForcibly();
+            if (process.isAlive()) {
+                kill(process);
+            }
         }
+    }
+
+    /** Waits until the tool has really ended, because it could still write files while those of the job are deleted. */
+    private static void kill(Process process) {
+        List<ProcessHandle> processes = Stream.concat(process.descendants(), Stream.of(process.toHandle())).toList();
+        processes.forEach(ProcessHandle::destroyForcibly);
+        CompletableFuture.allOf(processes.stream().map(ProcessHandle::onExit).toArray(CompletableFuture[]::new))
+                .completeOnTimeout(null, KILL_TIMEOUT.toMillis(), TimeUnit.MILLISECONDS).join();
     }
 
     private static Thread forward(InputStream stream, Consumer<String> consumer) {
