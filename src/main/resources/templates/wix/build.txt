@@ -7,4 +7,5 @@ PATH="$\{REPACKAGE_MSITOOLS_HOME:-$HOME/.local/share/repackage/msitools}/bin:$PA
 {#for command in commands}
 {command}
 {/for}
+{showChecksum}
 {message}

@@ -47,11 +47,18 @@ or enter the commands yourself:
 
 The result is {output}{#if separate} and the files cab*.cab. The MSI only works together with them, so
 keep all of them in the same directory{/if}.
+
+The last command writes the SHA256 of the MSI to
+{checksumFile}.
+It is different after each build, because wixl stores a new ID and the time in
+the MSI. To check the file later:
+
+  sha256sum -c {checkedFile}
 {#if config.environment}
 
-The commands after wixl are necessary because wixl 0.106 does not mark environment
-variables for removal, so they would stay after an uninstall. With later versions
-they change nothing.
+The commands with msibuild are necessary because wixl 0.106 does not mark
+environment variables for removal, so they would stay after an uninstall. With
+later versions they change nothing.
 {/if}
 
 Contents

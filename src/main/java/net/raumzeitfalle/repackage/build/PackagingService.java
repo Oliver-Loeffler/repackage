@@ -268,6 +268,7 @@ public class PackagingService {
             workDirectory.delete(job.installerDirectory());
             if (result != Job.Status.SUCCEEDED) {
                 workDirectory.delete(job.msiFile());
+                workDirectory.delete(job.checksumFile());
                 workDirectory.delete(job.bundleFile());
                 workDirectory.delete(job.installerArchive());
             }
@@ -348,14 +349,18 @@ public class PackagingService {
         }
         tools.inspectWixl().ifPresent(wixl -> log.info("Building with wixl " + wixl.version()));
         Path msi = layout.embedded() ? job.msiFile()
-                : Files.createDirectories(job.installerDirectory()).resolve(job.baseName() + ".msi");
+                : Files.createDirectories(job.installerDirectory()).resolve(job.msiName());
         String output = job.sources().relativize(msi).toString();
         for (List<String> command : BuildCommands.create(tools.wixl(), tools.msibuild(), config, options, output)) {
             log.info("$ " + BuildCommands.toShell(command));
             runTool(job, line -> log.add(Stream.STDOUT, line), command);
         }
         verify(job, msi, layout, payload.files().size());
+        String checksum = Checksum.sha256(msi);
+        log.info("SHA256 of " + job.msiName() + ": " + checksum);
+        Files.writeString(job.checksumFile(), Checksum.line(checksum, job.msiName()));
         if (!layout.embedded()) {
+            Files.copy(job.checksumFile(), msi.resolveSibling(job.msiName() + Checksum.EXTENSION));
             log.info("Packing the MSI and its cabinets into a ZIP file");
             workDirectory.delete(payloadDirectory);
             Archives.zip(job.installerDirectory(), job.baseName(), job.installerArchive(), false, Set.of());

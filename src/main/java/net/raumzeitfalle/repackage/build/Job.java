@@ -172,7 +172,12 @@ public final class Job {
         return directory.resolve("setup.msi");
     }
 
-    /** For the MSI and the cabinets, if these are separate files. */
+    /** The SHA256 of the MSI, also if that is in the archive. */
+    Path checksumFile() {
+        return directory.resolve("setup.msi" + Checksum.EXTENSION);
+    }
+
+    /** For the MSI, its checksum and the cabinets, if these are separate files. */
     Path installerDirectory() {
         return directory.resolve("installer");
     }
@@ -195,12 +200,18 @@ public final class Job {
         return FileNames.installer(config);
     }
 
+    /** The name of the MSI for the user. */
+    String msiName() {
+        return baseName() + ".msi";
+    }
+
     /** The installer or bundle is only offered if the job succeeded, the other files as soon as they exist. */
     public List<Artifact> artifacts() {
         List<Artifact> result = new ArrayList<>();
         if (status == Status.SUCCEEDED) {
-            addArtifact(result, msiFile(), baseName() + ".msi");
+            addArtifact(result, msiFile(), msiName());
             addArtifact(result, installerArchive(), baseName() + "-installer.zip");
+            addArtifact(result, checksumFile(), msiName() + Checksum.EXTENSION);
             addArtifact(result, bundleFile(), baseName() + "-bundle.zip");
         }
         addArtifact(result, logFile(), baseName() + ".log");

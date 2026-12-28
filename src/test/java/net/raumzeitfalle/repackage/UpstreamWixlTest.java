@@ -56,13 +56,19 @@ class UpstreamWixlTest extends PackagingTest {
                 Map.of("zip", zip(Map.of("a.txt", "a", "b/ü.txt", "b"))), false);
 
         assertEquals("SUCCEEDED", job.getString("status"), () -> job.getString("lines.text"));
-        assertEquals(List.of("installer.zip", "build.log", "main.wxs"), job.getList("artifacts.file"));
+        assertEquals(List.of("installer.zip", "setup.msi.sha256.txt", "build.log", "main.wxs"),
+                job.getList("artifacts.file"));
         assertEquals(expected + "-installer.zip", job.getString("artifacts[0].downloadName"));
         run("unzip", "-q", download(job, "installer.zip").toString(), "-d", directory.toString());
         Path installer = directory.resolve(expected);
         assertEquals("cab1.cab", table(installer.resolve(expected + ".msi"), "Media").getFirst()[3]);
         assertEquals("=-APP_HOME", table(installer.resolve(expected + ".msi"), "Environment").getFirst()[1]);
         assertEquals(2, cabinetFiles(installer.resolve("cab1.cab")));
+        assertEquals(expected + ".msi.sha256.txt", job.getString("artifacts[1].downloadName"));
+        for (Path checksum : List.of(installer.resolve(expected + ".msi.sha256.txt"),
+                download(job, "setup.msi.sha256.txt"))) {
+            assertChecksum(job, installer.resolve(expected + ".msi"), checksum, expected + ".msi");
+        }
     }
 
     /** More files than one cabinet is used for, and more components than a feature can have. */

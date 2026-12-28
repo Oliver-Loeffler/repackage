@@ -7,6 +7,7 @@ const $ = id => document.getElementById(id);
 
 const POLL_INTERVAL = 700;
 const BUNDLE_FILE = 'bundle.zip';
+const CHECKSUM_FILE = 'setup.msi.sha256.txt';
 const GOALS = {
   INSTALLER: { url: '/api/jobs', label: 'Installer' },
   BUNDLE: { url: '/api/bundles', label: 'Bundle' },
@@ -88,7 +89,12 @@ function showArtifacts(id, artifacts) {
     link.download = ''; // stays on the page, even if the server answers with an error
     link.className = ['setup.msi', 'installer.zip', BUNDLE_FILE].includes(artifact.file)
       ? 'btn btn-primary btn-sm' : 'btn btn-outline-secondary btn-sm';
-    link.textContent = `Download ${artifact.downloadName} (${Math.ceil(artifact.size / 1024).toLocaleString('en')} KB)`;
+    if (artifact.file === CHECKSUM_FILE) {
+      link.textContent = 'SHA256';
+      link.title = `Download ${artifact.downloadName}`;
+    } else {
+      link.textContent = `Download ${artifact.downloadName} (${Math.ceil(artifact.size / 1024).toLocaleString('en')} KB)`;
+    }
     const item = document.createElement('li');
     item.className = 'list-inline-item mb-1';
     item.append(link);

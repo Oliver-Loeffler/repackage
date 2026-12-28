@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
+import java.util.stream.Stream;
 
 import jakarta.enterprise.context.ApplicationScoped;
 
@@ -44,16 +45,22 @@ class BundleWriter {
     /** Expects that the directory with the sources is complete. */
     void write(Job job, InstallerConfig config, FileLayout layout, List<String> options, Map<String, Path> uploads)
             throws IOException, InterruptedException {
-        String output = config.fileName().isEmpty() ? DEFAULT_OUTPUT : job.baseName() + ".msi";
+        String output = config.fileName().isEmpty() ? DEFAULT_OUTPUT : job.msiName();
         boolean severalCabinets = layout.cabinetCount() > 1 || !layout.embedded();
-        List<String> commands = BuildCommands.create("wixl", "msibuild", config, options, output).stream()
-                .map(BuildCommands::toShell).toList();
+        // The checksum cannot be a part of the bundle: each build results in a different MSI, even with the same sources.
+        List<String> commands = Stream.concat(
+                BuildCommands.create("wixl", "msibuild", config, options, output).stream().map(BuildCommands::toShell),
+                Stream.of(Checksum.command(output))).toList();
+        String checksumFile = output + Checksum.EXTENSION;
         Files.writeString(job.sources().resolve(SCRIPT), script.data("commands", commands, "output", output)
+                .data("showChecksum", BuildCommands.toShell(List.of("cat", checksumFile)))
                 .data("message", BuildCommands.toShell(List.of("echo", "Created " + output))).render());
         String configFile = FileNames.configuration(config);
         Files.write(job.sources().resolve(configFile), json.writerWithDefaultPrettyPrinter().writeValueAsBytes(config));
         Files.writeString(job.sources().resolve("README.txt"), readme
                 .data("config", config, "commands", commands, "output", output, "configFile", configFile)
+                .data("checksumFile", checksumFile)
+                .data("checkedFile", BuildCommands.toShell(List.of(checksumFile)))
                 .data("directoryChoice", config.dialogs().choosesDirectory())
                 .data("severalCabinets", severalCabinets).data("separate", !layout.embedded())
                 .data("copies", layout.hasCopies())

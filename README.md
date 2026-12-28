@@ -106,13 +106,19 @@ Repackage is restarted. If other computers need access, run it behind a proxy wi
 The MSI is called `<name>-<version>-<architecture>.msi`, for example `My-App-1.2.3-x64.msi`. If *File name* is set, that
 name is used exactly as it was entered, also for the bundle, the log, and the ZIP file with separate cabinets.
 
+The SHA256 of the MSI is shown in the output of the build. The button *SHA256* downloads it as `<name of the MSI>.sha256.txt`,
+which `sha256sum -c` can check. In Windows, compare it with the output of `Get-FileHash`. If the cabinets are separate
+files, the ZIP file also contains it. It only covers the MSI, not the cabinets.
+
 *Save configuration* downloads all settings as `<name>-<version>.repackage.json`, and *Open configuration* reads such a
 file. The selected files are not part of it and have to be selected again. Characters that are not safe in file names
 are replaced, for example `My App` 1.2.3 is saved as `My-App-1.2.3.repackage.json`.
 
 *Save bundle* runs in the background, too. The result is a ZIP with the `main.wxs`, the configuration, all files
 that are selected at that time and a `README.txt` with the commands that build the MSI from it (or run `sh build.sh`).
-The browser downloads it as soon as it is complete. It also works if no ZIP file is selected.
+The browser downloads it as soon as it is complete. It also works if no ZIP file is selected. The bundle contains no MSI and
+therefore no SHA256: `build.sh` writes the file next to the MSI that it builds. `wixl` stores a new ID and the time in each
+MSI, so the one from the bundle never has the same SHA256 as the one from the tab *Build*.
 
 If there are several jobs, the tab *Build* has a list to switch between them.
 

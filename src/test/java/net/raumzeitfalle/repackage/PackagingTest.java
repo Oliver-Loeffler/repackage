@@ -18,6 +18,8 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.security.MessageDigest;
+import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -224,8 +226,9 @@ class PackagingTest {
         // The commands in the README are the same as in the script.
         String script = Files.readString(bundle.resolve("build.sh"));
         List<String> commands = Files.readString(bundle.resolve("README.txt")).lines().map(String::strip)
-                .filter(line -> line.startsWith("wixl -") || line.startsWith("msibuild ") && line.contains(" -q ")).toList();
-        assertEquals(2, commands.size());
+                .filter(line -> line.startsWith("wixl -") || line.startsWith("msibuild ") && line.contains(" -q ")
+                        || line.startsWith("sha256sum ") && !line.contains(" -c ")).toList();
+        assertEquals(3, commands.size());
         commands.forEach(command -> assertTrue(script.contains("\n" + command + "\n"), command));
 
         run("sh", bundle.resolve("build.sh").toString());
@@ -265,15 +268,27 @@ class PackagingTest {
         JsonPath installer = build(config, files, false);
         JsonPath bundle = run("/api/bundles", config, files, false);
 
-        assertEquals(List.of(name + ".msi", name + ".log", "main.wxs"), installer.getList("artifacts.downloadName"));
+        assertEquals(List.of(name + ".msi", name + ".msi.sha256.txt", name + ".log", "main.wxs"),
+                installer.getList("artifacts.downloadName"));
+        assertChecksum(installer, download(installer, "setup.msi"), download(installer, "setup.msi.sha256.txt"),
+                name + ".msi");
+        given().get("/api/jobs/" + installer.getString("id") + "/files/setup.msi.sha256.txt").then()
+                .header("Content-Disposition", endsWith("filename*=UTF-8''M%C3%B6bel%20%24HOME%20%60x%60.msi.sha256.txt"));
         given().get("/api/jobs/" + installer.getString("id") + "/files/setup.msi").then().statusCode(200)
                 .header("Content-Disposition", endsWith("filename*=UTF-8''M%C3%B6bel%20%24HOME%20%60x%60.msi"));
         assertEquals(name + "-bundle.zip", bundle.getString("artifacts[0].downloadName"));
         run("unzip", "-q", download(bundle, "bundle.zip").toString(), "-d", directory.toString());
         Path sources = directory.resolve(name);
-        assertTrue(run("sh", sources.resolve("build.sh").toString()).endsWith("Created " + name + ".msi\n"));
+        assertFalse(Files.exists(sources.resolve(name + ".msi.sha256.txt")), "it would never match");
+        String output = run("sh", sources.resolve("build.sh").toString());
+        String checksum = Files.readString(sources.resolve(name + ".msi.sha256.txt"));
+        assertTrue(output.endsWith("\n" + checksum + "Created " + name + ".msi\n"), output);
+        assertTrue(run("sh", "-c", "cd \"$1\" && sha256sum -c \"$2\"", "sh", sources.toString(),
+                name + ".msi.sha256.txt").endsWith(": OK\n"));
         assertEquals("=-APP_HOME", table(sources.resolve(name + ".msi"), "Environment").getFirst()[1]);
         assertTrue(Files.readString(sources.resolve("README.txt")).contains("The result is " + name + ".msi."));
+        assertTrue(Files.readString(sources.resolve("README.txt"))
+                .contains("sha256sum -c \"Möbel \\$HOME \\`x\\`.msi.sha256.txt\""));
         assertEquals(name, json.readValue(sources.resolve("My-App-1.2.3.repackage.json").toFile(),
                 InstallerConfig.class).fileName());
     }
@@ -508,6 +523,13 @@ class PackagingTest {
         Path bundle = unpackBundle(run("/api/bundles", config, Map.of("zip", zip(Map.of("a.txt", "a"))), false));
         assertTrue(Files.isExecutable(bundle.resolve("build-msitools.sh")));
         assertTrue(Files.readString(bundle.resolve("README.txt")).contains("sh build-msitools.sh"));
+    }
+
+    /** The file has to be right for a file with this name, and the log has to contain the same checksum. */
+    protected static void assertChecksum(JsonPath job, Path msi, Path checksumFile, String name) throws Exception {
+        String checksum = HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(msi)));
+        assertEquals(checksum + "  " + name + "\n", Files.readString(checksumFile));
+        assertTrue(job.getList("lines.text").contains("SHA256 of " + name + ": " + checksum));
     }
 
     protected Path unpackBundle(JsonPath job) throws Exception {

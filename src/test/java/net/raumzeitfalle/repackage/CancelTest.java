@@ -113,8 +113,8 @@ class CancelTest {
         JsonPath restarted = await(id, state -> state.getBoolean("finished"));
         assertEquals("SUCCEEDED", restarted.getString("status"), () -> restarted.getString("lines.text"));
         assertTrue(restarted.getString("lines.text").contains("Removed debug information from 1 programs"));
-        assertEquals(List.of("build.log", "main.wxs", "setup.msi"), files(id));
-        assertEquals(List.of("setup.msi", "build.log", "main.wxs"), restarted.getList("artifacts.file"));
+        assertEquals(List.of("build.log", "main.wxs", "setup.msi", "setup.msi.sha256.txt"), files(id));
+        assertEquals(List.of("setup.msi", "setup.msi.sha256.txt", "build.log", "main.wxs"), restarted.getList("artifacts.file"));
 
         // Too late for both.
         send(id, "cancel", 204);
