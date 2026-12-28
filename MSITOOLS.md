@@ -8,6 +8,7 @@ Repackage works around these bugs of `wixl`. The versions are those of `wixl --v
 | [Files cannot be put into a second cabinet](#files-cannot-be-put-into-a-second-cabinet) | 0.106.73, 0.106.214 | not in `c3a27719`, patched by `scripts/build-msitools.sh` |
 | [Copies without a name are left out](#copies-without-a-name-are-left-out) | 0.106.73, 0.106.214 | not in `c3a27719` |
 | [Environment variables stay after an uninstall](#environment-variables-stay-after-an-uninstall) | 0.106.73 | yes, commit `28ad4bc` |
+| [Custom actions cannot have a working directory](#custom-actions-cannot-have-a-working-directory) | 0.106.73, 0.106.214 | not in `c3a27719` |
 
 ## OK in the folder dialog does nothing
 
@@ -196,3 +197,19 @@ msibuild setup.msi -q "UPDATE Environment SET Name='=-*APP_HOME' WHERE Name='=*A
 
 With a corrected `wixl` this changes nothing. Do not write `Permanent="yes"` instead: that has the opposite effect as soon
 as `wixl` is updated. To check an MSI, run `msiinfo export setup.msi Environment`: each name has to start with `=-`.
+
+## Custom actions cannot have a working directory
+
+`wixl` does not support the attribute `Directory` of the element `CustomAction` (0.106.73 leaves out the whole action,
+0.106.214 only the attribute). WiX creates an action of the type 34 from it: a command line and its working directory, which
+the [executions after the installation](README.md#executions-after-the-installation) need.
+
+Repackage uses the attribute `Property` instead, which results in the type 50. There, `INSTALLDIR` would have to contain the
+path of a program, so such an action always fails. Only the number is different, and after `wixl` this command corrects it:
+
+```shell
+msibuild setup.msi -q "UPDATE CustomAction SET Type=1058 WHERE Action='Execution1'"
+```
+
+The number is the sum of 34, 1024 (runs in the installation script), 2048 in per-machine packages (as the user SYSTEM), and
+64 if errors are ignored. The script of a bundle has the same commands.

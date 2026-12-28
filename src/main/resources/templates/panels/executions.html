@@ -1,0 +1,47 @@
+<section class="card panel" aria-labelledby="executions-title">
+  <div class="card-header">
+    <h2 id="executions-title" class="h6 mb-0">Executions after the installation</h2>
+    <button type="button" id="add-execution" class="btn btn-outline-secondary btn-sm ms-auto">Add execution</button>
+  </div>
+  <div class="card-body">
+    <div class="table-responsive">
+      <table id="executions" class="table table-sm table-borderless" hidden>
+        <thead class="text-body-secondary"><tr><th class="w-name">Program</th><th>Arguments</th><th class="w-failure">If it fails</th><th class="w-repair">Also for repairs</th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <tbody></tbody>
+      </table>
+    </div>
+    <div class="text-body-secondary">
+      <p class="mb-2">
+        Runs programs of the package at the end of the installation, one after the other in this order. They also run for
+        upgrades, but not for uninstalls. If one fails, Windows cancels the setup and undoes it, or continues if that is
+        selected.
+      </p>
+      <p class="mb-2">
+        Select <em>Also for repairs</em> only for programs that may run again, and that do not overwrite data of the user then.
+      </p>
+      <p class="mb-2">
+        The working directory is the installation folder, so relative paths in the arguments start there. For example, the
+        program <code>python.exe</code> with the arguments
+        <code>-m pip install --force-reinstall --no-index --find-links Lib\ensurepip\_bundled pip</code>.
+        <code>[INSTALLDIR]</code> is replaced with the installation folder. It ends with a backslash, so write
+        <code>"[INSTALLDIR]."</code> if it needs quotes.
+      </p>
+      <p class="mb-2" data-scope="PER_USER">The programs have the permissions of the user. Console programs open a window as long as they run.</p>
+      <p class="mb-2" data-scope="PER_MACHINE" hidden>The programs run as the user SYSTEM without a visible window, so they must not ask for anything.</p>
+      <p class="mb-0">An uninstall does not remove files that the programs have created.</p>
+    </div>
+  </div>
+</section>
+
+<template id="execution-row">
+  <tr>
+    <td><input data-key="program" class="form-control form-control-sm font-monospace" list="package-programs" aria-label="Program" placeholder="python.exe" spellcheck="false"></td>
+    <td><input data-key="arguments" class="form-control form-control-sm font-monospace" aria-label="Arguments" spellcheck="false"></td>
+    <td><select data-key="onFailure" class="form-select form-select-sm" aria-label="If it fails">
+      <option value="CANCEL">Cancel setup</option>
+      <option value="CONTINUE">Continue</option>
+    </select></td>
+    <td class="text-center"><input type="checkbox" data-key="repair" class="form-check-input" aria-label="Also for repairs"></td>
+    <td><button type="button" class="btn-close" data-action="remove" aria-label="Remove execution" title="Remove"></button></td>
+  </tr>
+</template>

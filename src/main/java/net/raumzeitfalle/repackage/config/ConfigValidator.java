@@ -10,6 +10,7 @@ import java.util.Set;
 import java.util.regex.Pattern;
 
 import net.raumzeitfalle.repackage.config.InstallerConfig.EnvironmentVariable;
+import net.raumzeitfalle.repackage.config.InstallerConfig.Execution;
 import net.raumzeitfalle.repackage.config.InstallerConfig.ExtraItem;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Scope;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Shortcut;
@@ -24,6 +25,9 @@ public final class ConfigValidator {
     private static final Pattern VARIABLE_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_.()-]*");
     private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}\\x{FFFE}\\x{FFFF}\\p{Cs}]");
     private static final Set<String> URL_SCHEMES = Set.of("http", "https", "mailto");
+
+    /** The range of the sequence numbers in the MSI that is free for them. */
+    private static final int MAX_EXECUTIONS = 99;
 
     private final InstallerConfig config;
     private final Payload payload;
@@ -47,6 +51,7 @@ public final class ConfigValidator {
         validator.checkShortcuts();
         validator.checkEnvironment();
         validator.checkExtras();
+        validator.checkExecutions();
         validator.problems.addAll(payload.problems());
         if (payload.files().isEmpty() && !zipOptional) {
             validator.add("zip", "there are no files to install, select a ZIP file");
@@ -172,6 +177,27 @@ public final class ConfigValidator {
             ExtraItem extra = config.extras().get(i);
             if (!extra.directory() && extra.upload() == null) {
                 add("extras[" + i + "].path", "the file has to be selected again");
+            }
+        }
+    }
+
+    private void checkExecutions() {
+        if (config.executions().size() > MAX_EXECUTIONS) {
+            add("executions", "there must not be more than " + MAX_EXECUTIONS);
+        }
+        for (int i = 0; i < config.executions().size(); i++) {
+            Execution execution = config.executions().get(i);
+            String field = "executions[" + i + "].";
+            String program = execution.program();
+            if (!program.isEmpty() && !program.toLowerCase(Locale.ROOT).endsWith(".exe")) {
+                add(field + "program", "must be an .exe file, scripts have to be arguments of their interpreter");
+            } else if (!program.isEmpty() && WindowsPath.problemWithPath(program).isPresent()) {
+                addIfPresent(field + "program", WindowsPath.problemWithPath(program));
+            } else {
+                checkInstalledFile(field + "program", program);
+            }
+            if (!execution.arguments().isEmpty() && checkText(field + "arguments", execution.arguments(), 4096)) {
+                addIfPresent(field + "arguments", FormattedText.problem(execution.arguments()));
             }
         }
     }

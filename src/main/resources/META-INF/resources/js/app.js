@@ -21,6 +21,7 @@ const emptyState = () => ({
   shortcuts: [],
   environment: [],
   extras: [],
+  executions: [],
   banner: null,
   background: null,
   licenseFile: null,
@@ -88,6 +89,7 @@ function renderSuggestions() {
   const sorted = [...paths.values()].sort((a, b) => rank(a) - rank(b) || compare(a, b));
   const options = list => list.slice(0, 2000).map(path => new Option('', path));
   $('package-files').replaceChildren(...options(sorted));
+  $('package-programs').replaceChildren(...options(sorted.filter(path => /\.exe$/i.test(path))));
   // Real icons first, packages may have many other images.
   const icon = path => /\.ico$/i.test(path);
   const images = sorted.filter(path => /\.(svg|png|jpe?g)$/i.test(path));
@@ -197,8 +199,9 @@ function iconInput(item, field, placeholder) {
 function bind(element, item, field) {
   element.querySelectorAll('[data-key]').forEach(input => {
     input.dataset.field = `${field}.${input.dataset.key}`;
-    input.value = item[input.dataset.key] ?? '';
-    input.addEventListener('input', () => { item[input.dataset.key] = input.value; });
+    const property = input.type === 'checkbox' ? 'checked' : 'value';
+    input[property] = item[input.dataset.key] ?? '';
+    input.addEventListener('input', () => { item[input.dataset.key] = input[property]; });
   });
 }
 
@@ -351,6 +354,24 @@ $('add-directory').addEventListener('click', () => {
   $('extras').tBodies[0].lastElementChild.querySelector('input').focus();
 });
 
+/* Executions after the installation */
+
+function renderExecutions() {
+  $('executions').hidden = state.executions.length === 0;
+  $('executions').tBodies[0].replaceChildren(...state.executions.map((item, i) => {
+    const row = clone('execution-row');
+    bind(row, item, `executions[${i}]`);
+    removeButton(row, state.executions, item, renderExecutions);
+    return row;
+  }));
+}
+
+$('add-execution').addEventListener('click', () => {
+  state.executions.push({ program: '', arguments: '', onFailure: 'CANCEL', repair: false });
+  renderExecutions();
+  $('executions').tBodies[0].lastElementChild.querySelector('input').focus();
+});
+
 /* Dialogs */
 
 function renderDialogFile(key, inputId) {
@@ -423,6 +444,7 @@ function collect() {
       size: item.size,
       upload: item.directory ? null : upload(item),
     })),
+    executions: state.executions,
     dialogs: {
       wizard: $('wizard').checked,
       directoryChoice: $('directory-choice').checked,
@@ -454,6 +476,7 @@ function apply(config) {
   state.environment = config.environment;
   state.shortcuts = config.shortcuts.map(({ iconUpload, ...shortcut }) => ({ ...shortcut, icon: missing(iconUpload) }));
   state.extras = config.extras.map(({ upload, ...item }) => ({ ...item, ...missing(upload) }));
+  state.executions = config.executions ?? []; // older configurations do not have it
   $('wizard').checked = config.dialogs.wizard;
   $('directory-choice').checked = config.dialogs.directoryChoice === true;
   $('license-text').value = config.dialogs.licenseText;
@@ -672,7 +695,7 @@ const FIELD_NAMES = {
   arch: 'Architecture', userLocation: 'Location', subdirectory: 'Subfolder', startMenuFolder: 'Start menu folder',
   fileName: 'File name', iconPath: 'Icon', zip: 'ZIP file', server: 'Server', 'packaging.stripDebug': 'Debug symbols', 'packaging.cabinets': 'Cabinets',
 };
-const LIST_NAMES = { shortcuts: 'Start menu entry', environment: 'Environment variable', extras: 'Additional file', dialogs: 'Dialogs' };
+const LIST_NAMES = { shortcuts: 'Start menu entry', environment: 'Environment variable', extras: 'Additional file', executions: 'Execution', dialogs: 'Dialogs' };
 
 function describe(field) {
   const [, list, index] = field.match(/^(\w+)(?:\[(\d+)])?/);
@@ -744,6 +767,7 @@ function render() {
   renderZip();
   renderVariables();
   renderShortcuts();
+  renderExecutions();
   renderDialogs();
 }
 

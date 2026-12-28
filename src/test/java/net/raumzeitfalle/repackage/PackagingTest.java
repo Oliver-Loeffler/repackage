@@ -176,7 +176,7 @@ class PackagingTest {
     void buildsX86InstallerIfDesired(Scope scope, String folder) throws Exception {
         assumeWixl();
         InstallerConfig config = new InstallerConfig("My App", "Acme", "1.2.3", TestConfigs.UPGRADE_CODE, scope,
-                Arch.X86, UserLocation.LOCAL, "", "", "", "", null, null, null, null, null, null, null);
+                Arch.X86, UserLocation.LOCAL, "", "", "", "", null, null, null, null, null, null, null, null);
 
         JsonPath job = build(config, Map.of("zip", zip(Map.of("a.txt", "a"))), true);
 
@@ -190,14 +190,14 @@ class PackagingTest {
     @Test
     void bundleBuildsTheInstaller() throws Exception {
         assumeWixl();
-        InstallerConfig config = config(Scope.PER_MACHINE,
+        InstallerConfig config = TestConfigs.withExecutions(config(Scope.PER_MACHINE,
                 List.of(new Shortcut("App", ShortcutType.FILE, "bin/app.exe", "", "", "", new Upload("icon", "app.ico")),
                         new Shortcut("Help", ShortcutType.URL, "https://example.org/", "", "", "", null)),
                 List.of(new EnvironmentVariable("APP_HOME", "[INSTALLDIR]", EnvironmentMode.SET)),
                 List.of(new ExtraItem("cönf/ä.txt", false, 3, new Upload("extra", "x.txt"))),
                 new Dialogs(true, false, new Upload("banner", "b n.png"), new Upload("background", "bg.png"), "",
                         new Upload("license", "l.txt")),
-                null);
+                null), new Execution("bin/app.exe", "--init", FailureMode.CANCEL, true));
         byte[] license = "My license".getBytes(StandardCharsets.UTF_8);
 
         Path bundle = unpackBundle(run("/api/bundles", config, Map.of(
@@ -219,6 +219,7 @@ class PackagingTest {
                 saved.zip().entries().stream().map(ZipItem::path).collect(Collectors.toSet()));
         assertEquals(config.shortcuts(), saved.shortcuts());
         assertEquals(config.extras(), saved.extras());
+        assertEquals(config.executions(), saved.executions());
         assertEquals(config.dialogs(), saved.dialogs());
         assertTrue(Files.readString(bundle.resolve("README.txt")).contains("\n  " + configFile + "\n"));
         assertFalse(Files.readString(bundle.resolve("main.wxs")).contains("upgradeCode"));
@@ -228,7 +229,7 @@ class PackagingTest {
         List<String> commands = Files.readString(bundle.resolve("README.txt")).lines().map(String::strip)
                 .filter(line -> line.startsWith("wixl -") || line.startsWith("msibuild ") && line.contains(" -q ")
                         || line.startsWith("sha256sum ") && !line.contains(" -c ")).toList();
-        assertEquals(3, commands.size());
+        assertEquals(4, commands.size());
         commands.forEach(command -> assertTrue(script.contains("\n" + command + "\n"), command));
 
         run("sh", bundle.resolve("build.sh").toString());
@@ -236,6 +237,8 @@ class PackagingTest {
         assertEquals(List.of("A$B.class", "Help.url", "app.exe", "ä.txt"),
                 fileNames(msi));
         assertEquals("=-*APP_HOME", table(msi, "Environment").getFirst()[1]);
+        assertEquals(List.of("Execution1", "3106", "INSTALLDIR", "\"[INSTALLDIR]bin\\app.exe\" --init"),
+                executions(msi).getFirst());
         assertTrue(table(msi, "Control").stream().anyMatch(row -> String.join(" ", row).contains("My license")));
     }
 
@@ -254,6 +257,47 @@ class PackagingTest {
         assertTrue(Files.readString(bundle.resolve("README.txt")).contains("No ZIP file was selected"));
         run("sh", bundle.resolve("build.sh").toString());
         assertTrue(Files.exists(bundle.resolve("setup.msi")));
+    }
+
+    /** The programs need the installation directory as their working directory, which wixl does not support itself. */
+    @ParameterizedTest
+    @CsvSource({ "PER_USER,1058,1122", "PER_MACHINE,3106,3170" })
+    void runsProgramsAfterTheInstallation(Scope scope, String type, String typeIfErrorsAreIgnored) throws Exception {
+        assumeWixl();
+        String pip = "-m pip install --force-reinstall --no-index --find-links Lib\\ensurepip\\_bundled pip";
+        String special = "\"[INSTALLDIR].\" [1] {y} $(z) <ü> %PATH% & " + "l".repeat(1000);
+        InstallerConfig config = TestConfigs.withExecutions(
+                config(scope, List.of(), List.of(), List.of(), new Dialogs(true, false, null, null, "", null), null),
+                new Execution("Python.exe", pip, FailureMode.CANCEL, true),
+                new Execution("b\\python [2].exe", special, FailureMode.CONTINUE, false),
+                new Execution("b/python [2].exe", "", null, false));
+
+        // The second program has the same content as the first one, so it is a copy that Windows creates.
+        JsonPath job = build(config, Map.of("zip", zip(Map.of("python.exe", "p", "b/python [2].exe", "p"))), false);
+
+        assertEquals("SUCCEEDED", job.getString("status"), () -> job.getString("lines.text"));
+        Path msi = download(job, "setup.msi");
+        String escaped = "\"[INSTALLDIR].\" [\\[]1[\\]] [\\{]y[\\}] $(z) <ü> %PATH% & " + "l".repeat(1000);
+        String copy = "\"[INSTALLDIR]b\\python [\\[]2[\\]].exe\"";
+        assertEquals(List.of(
+                List.of("Execution1", type, "INSTALLDIR", "\"[INSTALLDIR]Python.exe\" " + pip),
+                List.of("Execution2", typeIfErrorsAreIgnored, "INSTALLDIR", copy + " " + escaped),
+                List.of("Execution3", type, "INSTALLDIR", copy)), executions(msi));
+        Map<String, List<String>> sequence = table(msi, "InstallExecuteSequence").stream()
+                .collect(Collectors.toMap(row -> row[0], row -> List.of(row[1], row[2])));
+        for (int i = 0; i < 3; i++) {
+            assertEquals(List.of(i == 0 ? "NOT Installed OR REINSTALL" : "NOT Installed", "" + (6500 + i)),
+                    sequence.get("Execution" + (i + 1)));
+        }
+        for (String before : List.of("InstallFiles", "DuplicateFiles", "WriteRegistryValues", "PublishProduct")) {
+            assertTrue(Integer.parseInt(sequence.get(before).get(1)) < 6500, before);
+        }
+        assertTrue(Integer.parseInt(sequence.get("InstallFinalize").get(1)) > 6502);
+    }
+
+    private List<List<String>> executions(Path msi) throws Exception {
+        return table(msi, "CustomAction").stream().filter(row -> row[0].startsWith("Execution"))
+                .map(row -> List.of(row).subList(0, 4)).toList();
     }
 
     @Test
@@ -597,7 +641,8 @@ class PackagingTest {
         InstallerConfig complete = new InstallerConfig(config.name(), config.manufacturer(), config.version(),
                 config.upgradeCode(), config.scope(), config.arch(), config.userLocation(), config.subdirectory(),
                 config.startMenuFolder(), config.fileName(), config.iconPath(), config.iconUpload(), config.shortcuts(),
-                config.environment(), config.extras(), config.dialogs(), config.packaging(),
+                config.environment(), config.extras(), config.executions(), config.dialogs(),
+                config.packaging(),
                 new Zip("app.zip", stripRoot, List.of()));
         var request = given().multiPart("config", "config.json", json.writeValueAsBytes(complete), "application/json");
         files.forEach((key, content) -> request.multiPart(key, key, content));

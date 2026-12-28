@@ -6,9 +6,17 @@ import java.util.stream.Collectors;
 
 import net.raumzeitfalle.repackage.config.InstallerConfig;
 import net.raumzeitfalle.repackage.config.InstallerConfig.EnvironmentVariable;
+import net.raumzeitfalle.repackage.config.InstallerConfig.FailureMode;
+import net.raumzeitfalle.repackage.wix.WixGenerator;
 
 /** The command lines that build the MSI from the main.wxs in the current directory. */
 final class BuildCommands {
+
+    /** Types and options of custom actions, from the documentation of Windows Installer. */
+    private static final int COMMAND_LINE_IN_DIRECTORY = 34;
+    private static final int CONTINUE = 64;
+    private static final int IN_SCRIPT = 1024;
+    private static final int NO_IMPERSONATE = 2048;
 
     private BuildCommands() {
     }
@@ -24,7 +32,22 @@ final class BuildCommands {
         for (EnvironmentVariable variable : config.environment()) {
             commands.add(List.of(msibuild, output, "-q", markForRemoval(config, variable.name())));
         }
+        for (int i = 0; i < config.executions().size(); i++) {
+            commands.add(List.of(msibuild, output, "-q",
+                    setWorkingDirectory(config, i, config.executions().get(i).onFailure())));
+        }
         return commands;
+    }
+
+    /**
+     * wixl does not support the attribute Directory of custom actions. In the main.wxs they are of the type 50, where
+     * INSTALLDIR would have to contain the path of the program. The type 34 only differs in its number, and there
+     * INSTALLDIR is the working directory.
+     */
+    private static String setWorkingDirectory(InstallerConfig config, int index, FailureMode onFailure) {
+        int type = COMMAND_LINE_IN_DIRECTORY | IN_SCRIPT | (config.perMachine() ? NO_IMPERSONATE : 0)
+                | (onFailure == FailureMode.CONTINUE ? CONTINUE : 0);
+        return "UPDATE CustomAction SET Type=" + type + " WHERE Action='" + WixGenerator.executionId(index) + "'";
     }
 
     /**

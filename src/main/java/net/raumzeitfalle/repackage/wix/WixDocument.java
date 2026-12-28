@@ -16,6 +16,7 @@ public record WixDocument(
         List<Directory> directories,
         List<Icon> icons,
         List<Media> media,
+        List<Execution> executions,
         List<List<String>> features) {
 
     /** A directory and its components; the parent is either listed before or one of the predefined folders. */
@@ -60,6 +61,14 @@ public record WixDocument(
     }
 
     public record Icon(String id, String source) {
+    }
+
+    /**
+     * @param command the whole command line
+     * @param result what to do with the exit code
+     * @param condition when it runs
+     */
+    public record Execution(String id, int sequence, String command, String result, String condition) {
     }
 
     /** The default is a single cabinet in the MSI. */

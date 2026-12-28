@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertEquals;
 import static net.raumzeitfalle.repackage.TestConfigs.config;
 import static net.raumzeitfalle.repackage.TestConfigs.zip;
 
+import java.util.Collections;
 import java.util.List;
 
 import net.raumzeitfalle.repackage.TestConfigs;
@@ -13,6 +14,7 @@ import org.junit.jupiter.params.provider.CsvSource;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Arch;
 import net.raumzeitfalle.repackage.config.InstallerConfig.EnvironmentMode;
 import net.raumzeitfalle.repackage.config.InstallerConfig.EnvironmentVariable;
+import net.raumzeitfalle.repackage.config.InstallerConfig.Execution;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Scope;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Shortcut;
 import net.raumzeitfalle.repackage.config.InstallerConfig.ShortcutType;
@@ -32,7 +34,7 @@ class ConfigValidatorTest {
 
     @Test
     void packagesAre64BitByDefault() {
-        assertEquals(Arch.X64, new InstallerConfig(null, null, null, null, Scope.PER_USER, null, null, null, null, null,
+        assertEquals(Arch.X64, new InstallerConfig(null, null, null, null, Scope.PER_USER, null, null, null, null, null, null,
                 null, null, null, null, null, null, null, null).arch());
     }
 
@@ -40,7 +42,7 @@ class ConfigValidatorTest {
     void reportsEveryProblemWithItsField() {
         assertEquals(
                 List.of("name", "manufacturer", "version", "upgradeCode", "scope", "zip"),
-                fields(new InstallerConfig(null, null, null, null, null, null, null, null, null, null, null, null, null,
+                fields(new InstallerConfig(null, null, null, null, null, null, null, null, null, null, null, null, null, null,
                         null, null, null, null, null)));
         assertEquals(
                 List.of("shortcuts[0].target", "shortcuts[1].name", "shortcuts[1].target", "environment[0].name",
@@ -57,7 +59,7 @@ class ConfigValidatorTest {
             "1.0-SNAPSHOT,false" })
     void checksVersion(String version, boolean valid) {
         InstallerConfig config = new InstallerConfig("App", "Acme", version, TestConfigs.UPGRADE_CODE,
-                Scope.PER_MACHINE, Arch.X86, UserLocation.LOCAL, "", "", "", "", null, null, null, null, null, null,
+                Scope.PER_MACHINE, Arch.X86, UserLocation.LOCAL, "", "", "", "", null, null, null, null, null, null, null,
                 zip(false, "a.txt"));
 
         assertEquals(valid ? List.of() : List.of("version"), fields(config));
@@ -89,6 +91,33 @@ class ConfigValidatorTest {
                 fields(TestConfigs.withIcon(config, path, null)));
         assertEquals(List.of(), fields(TestConfigs.withIcon(config(Scope.PER_USER, List.of(), List.of(), List.of(),
                 null, config.zip()), path, new Upload("icon", "logo.png"))), "an upload has precedence");
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "bin/App.exe    | -x \"[INSTALLDIR].\" | ",
+            "BIN\\app.EXE    |                      | ",
+            "               |                      | program",
+            "other.exe      |                      | program",
+            "bin/run.bat    |                      | program",
+            "bin/\"app.exe   |                      | program",
+            "../bin/app.exe |                      | program",
+            "bin/app.exe    | [INSTALLDR]          | arguments" })
+    void checksExecutions(String program, String arguments, String problem) {
+        InstallerConfig config = TestConfigs.withExecutions(TestConfigs.withZip(false, "bin/app.exe", "bin/run.bat"),
+                new Execution(program, arguments, null, false));
+
+        assertEquals(problem == null ? List.of() : List.of("executions[0]." + problem), fields(config));
+    }
+
+    /** There are not more sequence numbers in the MSI. */
+    @ParameterizedTest
+    @CsvSource({ "99,true", "100,false" })
+    void limitsTheNumberOfExecutions(int count, boolean valid) {
+        Execution[] executions = Collections.nCopies(count, new Execution("a.exe", "", null, false)).toArray(new Execution[0]);
+
+        assertEquals(valid ? List.of() : List.of("executions"),
+                fields(TestConfigs.withExecutions(TestConfigs.withZip(false, "a.exe"), executions)));
     }
 
     @Test

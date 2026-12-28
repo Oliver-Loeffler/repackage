@@ -25,6 +25,7 @@ import net.raumzeitfalle.repackage.config.IconChoice;
 import net.raumzeitfalle.repackage.config.InstallerConfig;
 import net.raumzeitfalle.repackage.config.InstallerConfig.EnvironmentMode;
 import net.raumzeitfalle.repackage.config.InstallerConfig.EnvironmentVariable;
+import net.raumzeitfalle.repackage.config.InstallerConfig.FailureMode;
 import net.raumzeitfalle.repackage.config.InstallerConfig.IconField;
 import net.raumzeitfalle.repackage.config.InstallerConfig.ShortcutType;
 import net.raumzeitfalle.repackage.config.InstallerConfig.UserLocation;
@@ -34,6 +35,7 @@ import net.raumzeitfalle.repackage.config.WindowsPath;
 import net.raumzeitfalle.repackage.wix.WixDocument.Component;
 import net.raumzeitfalle.repackage.wix.WixDocument.Copy;
 import net.raumzeitfalle.repackage.wix.WixDocument.Directory;
+import net.raumzeitfalle.repackage.wix.WixDocument.Execution;
 import net.raumzeitfalle.repackage.wix.WixDocument.File;
 import net.raumzeitfalle.repackage.wix.WixDocument.Icon;
 import net.raumzeitfalle.repackage.wix.WixDocument.Media;
@@ -52,6 +54,9 @@ public class WixGenerator {
     /** Windows allows 1600 components for each feature. */
     private static final int FEATURE_COMPONENTS = 1000;
 
+    /** Between PublishProduct (6400) and InstallFinalize (6600), when the files and all settings are in place. */
+    private static final int FIRST_EXECUTION = 6500;
+
     private static final String INSTALL_DIRECTORY = "INSTALLDIR";
     private static final String MENU_DIRECTORY = "MENUDIR";
 
@@ -68,6 +73,11 @@ public class WixGenerator {
     /** Where an icon is expected if it was uploaded or created from an image. */
     public static String preparedIcon(IconField icon) {
         return "assets/" + icon.name() + ".ico";
+    }
+
+    /** The name of the custom action for one of the executions. */
+    public static String executionId(int index) {
+        return "Execution" + (index + 1);
     }
 
     /** Where the contents of a file are, which may be stored under the name of another one. */
@@ -120,6 +130,7 @@ public class WixGenerator {
                     IntStream.rangeClosed(1, layout.cabinetCount())
                             .mapToObj(i -> new Media(i, FileLayout.cabinetName(i), layout.embedded() ? "yes" : "no"))
                             .toList(),
+                    executions(),
                     split(componentIds, FEATURE_COMPONENTS));
         }
 
@@ -292,6 +303,21 @@ public class WixGenerator {
             return icons.computeIfAbsent(source, s -> new Icon(id("ico", s) + ".ico", text(s))).id();
         }
 
+        private List<Execution> executions() {
+            List<Execution> executions = new ArrayList<>();
+            for (int i = 0; i < config.executions().size(); i++) {
+                InstallerConfig.Execution execution = config.executions().get(i);
+                String program = WindowsPath.normalize(execution.program()).replace('/', '\\');
+                String command = "\"[INSTALLDIR]" + FormattedText.escape(program) + "\" "
+                        + FormattedText.escape(execution.arguments());
+                executions.add(new Execution(executionId(i), FIRST_EXECUTION + i, text(command.strip()),
+                        execution.onFailure() == FailureMode.CONTINUE ? "ignore" : "check",
+                        // The new version is not installed yet during an upgrade. REINSTALL is only set for repairs.
+                        execution.repair() ? "NOT Installed OR REINSTALL" : "NOT Installed"));
+            }
+            return executions;
+        }
+
         private Component registryComponent(String name, boolean createFolder, List<Shortcut> shortcuts,
                 List<Variable> variables) {
             return registryComponent(name, createFolder, List.of(), shortcuts, variables);
@@ -321,6 +347,7 @@ public class WixGenerator {
             StringBuilder all = new StringBuilder(config.name()).append(config.manufacturer())
                     .append(config.subdirectory()).append(config.startMenuFolder());
             config.shortcuts().forEach(s -> all.append(s.name()).append(s.description()).append(s.arguments()));
+            config.executions().forEach(e -> all.append(e.program()).append(e.arguments()));
             config.environment().forEach(v -> all.append(v.name()).append(v.value()));
             payload.files().forEach(f -> all.append(f.path()));
             payload.directories().forEach(all::append);

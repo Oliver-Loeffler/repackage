@@ -129,6 +129,25 @@ If there are several jobs, the tab *Build* has a list to switch between them.
 deleted, but the uploaded files stay on the server. *Restart job* starts it again with the same settings and files, without
 another upload.
 
+## Executions after the installation
+
+Some applications need another step after their files are installed. The tab *Executions* defines which programs of the package
+have to run then, and with which arguments. For example, `python.exe` with
+`-m pip install --force-reinstall --no-index --find-links Lib\ensurepip\_bundled pip`.
+
+- The programs run one after the other, at the end of the installation. They also run for upgrades, but not for uninstalls.
+- *Also for repairs* runs a program again when Windows repairs the installation. Only select that if the program may run
+  again and does not overwrite data of the user then.
+- Only `.exe` files of the package are possible. Scripts have to be arguments of their interpreter.
+- The working directory is the installation folder. `[INSTALLDIR]` and the other references for environment variables can be
+  used in the arguments, other names in square brackets are rejected. The folder ends with a backslash, which must not be
+  followed by a quotation mark: `"[INSTALLDIR]."` works.
+- If a program ends with an exit code other than 0, Windows undoes the installation, or continues if that is selected.
+- Per-user packages run the programs with the permissions of the user, and console programs open a window. Per-machine
+  packages run them as the user SYSTEM without a visible window, so they must not ask for anything.
+- The environment variables of the package are not visible for the programs yet.
+- An uninstall does not remove files that the programs have created, and also keeps the folders with such files.
+
 ## Icons
 
 The application and each entry in the start menu can have an icon, which is uploaded or a file of the package. Windows
@@ -245,4 +264,5 @@ Only a restart of the application ends this mode. It deletes all jobs and their 
 - The MSI is not signed. Use for example `osslsigncode` to do that.
 - `wixl` 0.106 inverts `Permanent` of environment variables, so they would stay after an uninstall. The application
   corrects that in the finished MSI. A bundle has the commands for that, too. If you only run `wixl` with a downloaded
-  `main.wxs`, this correction is missing. [MSITOOLS.md](MSITOOLS.md) describes this and other problems of `wixl`.
+  `main.wxs`, this correction is missing, and the installation fails if there are
+  [executions](#executions-after-the-installation). [MSITOOLS.md](MSITOOLS.md) describes this and other problems of `wixl`.

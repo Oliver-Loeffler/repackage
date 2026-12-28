@@ -55,6 +55,21 @@
     <Icon Id="{icon.id}" SourceFile="{icon.source}"/>
     {/for}
 
+    {#if wix.executions}
+
+    <!-- These programs run at the end of the installation, with the directory INSTALLDIR as their working directory. wixl
+         cannot write custom actions of this type (34). So it writes another one (50), which does not work without the
+         commands with msibuild that change it: see the output of the build, or README.txt in a bundle. -->
+    {#for execution in wix.executions}
+    <CustomAction Id="{execution.id}" Property="INSTALLDIR" ExeCommand="{execution.command}" Execute="deferred" Impersonate="{#if wix.config.perMachine}no{#else}yes{/if}" Return="{execution.result}"/>
+    {/for}
+    <InstallExecuteSequence>
+      {#for execution in wix.executions}
+      <Custom Action="{execution.id}" Sequence="{execution.sequence}">{execution.condition}</Custom>
+      {/for}
+    </InstallExecuteSequence>
+    {/if}
+
     <Directory Id="TARGETDIR" Name="SourceDir">
       <Directory Id="{wix.baseDirectory}"/>
       <Directory Id="ProgramMenuFolder"/>

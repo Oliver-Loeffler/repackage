@@ -29,6 +29,7 @@ public record InstallerConfig(
         List<Shortcut> shortcuts,
         List<EnvironmentVariable> environment,
         List<ExtraItem> extras,
+        List<Execution> executions,
         Dialogs dialogs,
         Packaging packaging,
         Zip zip) implements IconChoice {
@@ -46,6 +47,7 @@ public record InstallerConfig(
         shortcuts = copy(shortcuts);
         environment = copy(environment);
         extras = copy(extras);
+        executions = copy(executions);
         dialogs = dialogs == null ? new Dialogs(false, false, null, null, "", null) : dialogs;
         packaging = packaging == null ? new Packaging(null, null, false, false) : packaging;
         zip = zip == null ? new Zip("", false, List.of()) : zip;
@@ -100,6 +102,28 @@ public record InstallerConfig(
     public record ExtraItem(String path, boolean directory, long size, Upload upload) {
         public ExtraItem {
             path = trim(path);
+        }
+    }
+
+    public enum FailureMode {
+        /** Undo the installation. */
+        CANCEL,
+        CONTINUE
+    }
+
+    /**
+     * A program that runs at the end of the installation.
+     *
+     * @param program path inside the installation directory, which is also the working directory
+     * @param onFailure what happens if the program ends with an exit code other than 0
+     * @param repair whether it also runs when the installation is repaired
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Execution(String program, String arguments, FailureMode onFailure, boolean repair) {
+        public Execution {
+            program = trim(program);
+            arguments = trim(arguments);
+            onFailure = onFailure == null ? FailureMode.CANCEL : onFailure;
         }
     }
 
@@ -192,8 +216,8 @@ public record InstallerConfig(
 
     public InstallerConfig withZipEntries(List<ZipItem> entries) {
         return new InstallerConfig(name, manufacturer, version, upgradeCode, scope, arch, userLocation, subdirectory,
-                startMenuFolder, fileName, iconPath, iconUpload, shortcuts, environment, extras, dialogs, packaging,
-                new Zip(zip.fileName(), zip.stripRoot(), entries));
+                startMenuFolder, fileName, iconPath, iconUpload, shortcuts, environment, extras, executions, dialogs,
+                packaging, new Zip(zip.fileName(), zip.stripRoot(), entries));
     }
 
     public boolean perMachine() {

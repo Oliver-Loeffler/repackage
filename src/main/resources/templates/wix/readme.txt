@@ -56,9 +56,15 @@ the MSI. To check the file later:
   sha256sum -c {checkedFile}
 {#if config.environment}
 
-The commands with msibuild are necessary because wixl 0.106 does not mark
-environment variables for removal, so they would stay after an uninstall. With
+The commands with msibuild for Environment are necessary because wixl 0.106 does
+not mark environment variables for removal, so they would stay after an uninstall. With
 later versions they change nothing.
+{/if}
+{#if config.executions}
+
+The commands with msibuild for CustomAction are necessary because wixl cannot set
+the working directory of the programs that run after the installation. Without
+these commands the installation fails.
 {/if}
 
 Contents

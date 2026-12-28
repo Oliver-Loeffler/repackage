@@ -44,6 +44,7 @@
   <nav class="nav nav-tabs px-3 pt-2" role="tablist" aria-label="Views">
     <button type="button" class="nav-link active" role="tab" id="tab-setup" aria-controls="view-setup" aria-selected="true">Setup</button>
     <button type="button" class="nav-link" role="tab" id="tab-dialogs" aria-controls="view-dialogs" aria-selected="false" tabindex="-1">Dialogs &amp; License</button>
+    <button type="button" class="nav-link" role="tab" id="tab-executions" aria-controls="view-executions" aria-selected="false" tabindex="-1">Executions</button>
     <button type="button" class="nav-link" role="tab" id="tab-build" aria-controls="view-build" aria-selected="false" tabindex="-1">Build <span id="build-badge" class="badge" hidden></span></button>
     <button type="button" class="nav-link" role="tab" id="tab-maintenance" aria-controls="view-maintenance" aria-selected="false" tabindex="-1">Maintenance</button>
   </nav>
@@ -64,6 +65,9 @@
     <div role="tabpanel" id="view-dialogs" class="page" aria-labelledby="tab-dialogs" hidden>
       {#include panels/dialogs /}
     </div>
+    <div role="tabpanel" id="view-executions" class="page" aria-labelledby="tab-executions" hidden>
+      {#include panels/executions /}
+    </div>
     <div role="tabpanel" id="view-build" class="page" aria-labelledby="tab-build" hidden>
       {#include panels/build /}
     </div>
@@ -83,6 +87,7 @@
 
   <datalist id="package-files"></datalist>
   <datalist id="package-icons"></datalist>
+  <datalist id="package-programs"></datalist>
 
   <template id="icon-input">
     <div class="input-group input-group-sm">
