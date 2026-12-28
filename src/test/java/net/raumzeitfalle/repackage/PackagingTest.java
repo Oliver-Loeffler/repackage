@@ -88,9 +88,10 @@ class PackagingTest {
 
     @Test
     void savedConfigurationCanBeOpenedAgain() throws Exception {
-        InstallerConfig config = config(Scope.PER_USER, List.of(),
+        InstallerConfig config = TestConfigs.withIcon(config(Scope.PER_USER, List.of(),
                 List.of(new EnvironmentVariable("OPTS", "--a -->\"<&$x", EnvironmentMode.SET)), List.of(),
-                new Dialogs(true, false, null, null, "Line 1\nLine --- 2", null), TestConfigs.zip(true, "app/a.txt"));
+                new Dialogs(true, false, null, null, "Line 1\nLine --- 2", null), TestConfigs.zip(true, "app/a.txt")),
+                "img/logo.svg", new Upload("icon", "logo.png"));
 
         byte[] saved = given().contentType("application/json").body(json.writeValueAsString(config))
                 .post("/api/configuration").then().statusCode(200).contentType("application/json")
@@ -173,7 +174,7 @@ class PackagingTest {
     void buildsX86InstallerIfDesired(Scope scope, String folder) throws Exception {
         assumeWixl();
         InstallerConfig config = new InstallerConfig("My App", "Acme", "1.2.3", TestConfigs.UPGRADE_CODE, scope,
-                Arch.X86, UserLocation.LOCAL, "", "", null, null, null, null, null, null);
+                Arch.X86, UserLocation.LOCAL, "", "", "", null, null, null, null, null, null, null);
 
         JsonPath job = build(config, Map.of("zip", zip(Map.of("a.txt", "a"))), true);
 
@@ -281,6 +282,35 @@ class PackagingTest {
         assertEquals(3, run("msiinfo", "streams", bundle.resolve("setup.msi").toString()).lines()
                 .filter(name -> name.startsWith("Icon.")).count());
         assertTrue(table(bundle.resolve("setup.msi"), "Shortcut").stream().noneMatch(row -> row[9].isEmpty()));
+    }
+
+    /** Without an own icon, the application gets the first one of the start menu. */
+    @ParameterizedTest
+    @CsvSource({ "Lo go.png,,assets/application.ico", ",img/logo.png,assets/application.ico",
+            ",img/app.ico,payload/img/app.ico", ",,assets/shortcut-1.ico" })
+    void applicationHasAnIcon(String upload, String path, String source) throws Exception {
+        assumeWixl();
+        InstallerConfig config = TestConfigs.withIcon(config(Scope.PER_USER,
+                List.of(new Shortcut("Default", ShortcutType.FILE, "app.exe", "", "", "", null),
+                        new Shortcut("Icon", ShortcutType.FILE, "app.exe", "", "", "", new Upload("ico", "i.ico"))),
+                List.of(), List.of(), null, null), path, upload == null ? null : new Upload("icon", upload));
+        byte[] ico = { 0, 0, 1, 0, 0, 0 };
+
+        Path bundle = unpackBundle(run("/api/bundles", config, Map.of("zip", zipBytes(Map.of("app.exe", new byte[1],
+                "img/logo.png", png(), "img/app.ico", ico)), "icon", png(), "ico", ico), false));
+
+        run("sh", bundle.resolve("build.sh").toString());
+        String icon = table(bundle.resolve("setup.msi"), "Property").stream()
+                .filter(row -> row[0].equals("ARPPRODUCTICON")).map(row -> row[1]).findFirst().orElseThrow();
+        assertTrue(Files.readString(bundle.resolve("main.wxs"))
+                .contains("<Icon Id=\"" + icon + "\" SourceFile=\"" + source + "\"/>"));
+        assertTrue(run("msiinfo", "streams", bundle.resolve("setup.msi").toString()).contains("Icon." + icon));
+        // Converted icons have several sizes.
+        assertEquals(source.equals("assets/application.ico") ? 4 : 0, Files.readAllBytes(bundle.resolve(source))[4]);
+        assertEquals(upload != null, Files.exists(bundle.resolve("originals/application-Lo_go.png")));
+        // The entries of the start menu keep their own icons.
+        assertEquals(List.of(true, false), table(bundle.resolve("setup.msi"), "Shortcut").stream()
+                .sorted(java.util.Comparator.comparing(row -> row[2])).map(row -> row[9].isEmpty()).toList());
     }
 
     @Test
@@ -519,8 +549,9 @@ class PackagingTest {
             throws Exception {
         InstallerConfig complete = new InstallerConfig(config.name(), config.manufacturer(), config.version(),
                 config.upgradeCode(), config.scope(), config.arch(), config.userLocation(), config.subdirectory(),
-                config.startMenuFolder(), config.shortcuts(), config.environment(), config.extras(), config.dialogs(),
-                config.packaging(), new Zip("app.zip", stripRoot, List.of()));
+                config.startMenuFolder(), config.iconPath(), config.iconUpload(), config.shortcuts(),
+                config.environment(), config.extras(), config.dialogs(), config.packaging(),
+                new Zip("app.zip", stripRoot, List.of()));
         var request = given().multiPart("config", "config.json", json.writeValueAsBytes(complete), "application/json");
         files.forEach((key, content) -> request.multiPart(key, key, content));
         String id = request.post(url).then().statusCode(200).extract().path("id");

@@ -25,9 +25,10 @@ import jakarta.enterprise.event.Observes;
 import org.jboss.logging.Logger;
 import net.raumzeitfalle.repackage.build.JobLog.Stream;
 import net.raumzeitfalle.repackage.config.ConfigValidator;
+import net.raumzeitfalle.repackage.config.IconChoice;
 import net.raumzeitfalle.repackage.config.InstallerConfig;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Dialogs;
-import net.raumzeitfalle.repackage.config.InstallerConfig.Shortcut;
+import net.raumzeitfalle.repackage.config.InstallerConfig.IconField;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Upload;
 import net.raumzeitfalle.repackage.config.Payload;
 import net.raumzeitfalle.repackage.config.Payload.PayloadFile;
@@ -259,22 +260,22 @@ public class PackagingService {
 
     private void prepareIcons(Job job, InstallerConfig config, Payload payload, FileLayout layout,
             Map<String, Path> uploads) throws IOException, PackagingException, InterruptedException {
-        for (int i = 0; i < config.shortcuts().size(); i++) {
-            Shortcut shortcut = config.shortcuts().get(i);
+        for (IconField icon : config.iconFields()) {
+            IconChoice choice = icon.choice();
             Path source;
             String name;
-            if (shortcut.iconUpload() != null) {
-                name = shortcut.iconUpload().fileName();
-                source = Unpacker.upload(uploads, shortcut.iconUpload().key(), name);
+            if (choice.iconUpload() != null) {
+                name = choice.iconUpload().fileName();
+                source = Unpacker.upload(uploads, choice.iconUpload().key(), name);
             } else {
-                Optional<PayloadFile> file = payload.file(shortcut.iconPath());
-                if (shortcut.usesIcoFile() || file.isEmpty()) {
+                Optional<PayloadFile> file = payload.file(choice.iconPath());
+                if (choice.usesIcoFile() || file.isEmpty()) {
                     continue;
                 }
                 name = file.get().path();
                 source = job.sources().resolve(WixGenerator.payloadPath(file.get(), layout));
             }
-            icons.convert(source, name, job.sources().resolve(WixGenerator.preparedIcon(i)), job.temporary(),
+            icons.convert(source, name, job.sources().resolve(WixGenerator.preparedIcon(icon)), job.temporary(),
                     job.log());
             workDirectory.delete(job.temporary());
         }

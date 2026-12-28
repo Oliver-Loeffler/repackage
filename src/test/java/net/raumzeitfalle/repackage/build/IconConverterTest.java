@@ -178,13 +178,13 @@ class IconConverterTest {
 
     @Test
     void reportsMissingSvgTool() {
-        InstallerConfig config = TestConfigs.config(Scope.PER_USER, List.of(
+        InstallerConfig config = TestConfigs.withIcon(TestConfigs.config(Scope.PER_USER, List.of(
                 new Shortcut("A", ShortcutType.FILE, "a.exe", "", "", "", new Upload("k", "a.png")),
                 new Shortcut("B", ShortcutType.FILE, "a.exe", "", "", "", new Upload("k", "a.SVG")),
-                new Shortcut("C", ShortcutType.FILE, "a.exe", "", "", "img/c.svg", null)), List.of(), List.of(), null, null);
+                new Shortcut("C", ShortcutType.FILE, "a.exe", "", "", "img/c.svg", null)), List.of(), List.of(), null, null), "logo.svg", null);
         boolean installed = MsiTools.locate("rsvg-convert").isPresent();
 
-        assertEquals(installed ? List.of() : List.of("shortcuts[1].iconPath", "shortcuts[2].iconPath"),
+        assertEquals(installed ? List.of() : List.of("iconPath", "shortcuts[1].iconPath", "shortcuts[2].iconPath"),
                 converter(Optional.empty()).problems(config).stream().map(Problem::field).toList());
         assertEquals(List.of(), converter(Optional.of("rsvg")).problems(config));
     }

@@ -13,6 +13,7 @@ import jakarta.enterprise.context.ApplicationScoped;
 import net.raumzeitfalle.repackage.config.FileNames;
 import net.raumzeitfalle.repackage.config.InstallerConfig;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Dialogs;
+import net.raumzeitfalle.repackage.config.InstallerConfig.IconField;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Upload;
 import net.raumzeitfalle.repackage.wix.FileLayout;
 import net.raumzeitfalle.repackage.wix.WixGenerator;
@@ -67,12 +68,12 @@ class BundleWriter {
         copyOriginal("banner", dialogs.banner(), uploads, originals);
         copyOriginal("background", dialogs.background(), uploads, originals);
         copyOriginal("license", dialogs.licenseFile(), uploads, originals);
-        for (int i = 0; i < config.shortcuts().size(); i++) {
-            Upload icon = config.shortcuts().get(i).iconUpload();
+        for (IconField icon : config.iconFields()) {
+            Upload upload = icon.choice().iconUpload();
             // Icons that were not converted are already there.
-            if (icon != null && uploads.containsKey(icon.key()) && Files.mismatch(uploads.get(icon.key()),
-                    job.sources().resolve(WixGenerator.preparedIcon(i))) >= 0) {
-                copyOriginal("shortcut-" + i, icon, uploads, originals);
+            if (upload != null && uploads.containsKey(upload.key()) && Files.mismatch(uploads.get(upload.key()),
+                    job.sources().resolve(WixGenerator.preparedIcon(icon))) >= 0) {
+                copyOriginal(icon.name(), upload, uploads, originals);
             }
         }
 

@@ -47,6 +47,8 @@
     </InstallExecuteSequence>
     {/if}
     {#if wix.icons}
+
+    <!-- The icon in the list of installed applications. -->
     <Property Id="ARPPRODUCTICON" Value="{wix.icons.get(0).id}"/>
     {/if}
     {#for icon in wix.icons}

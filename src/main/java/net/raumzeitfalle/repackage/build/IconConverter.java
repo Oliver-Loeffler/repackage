@@ -14,11 +14,12 @@ import java.util.stream.Collectors;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import net.raumzeitfalle.repackage.build.JobLog.Stream;
+import net.raumzeitfalle.repackage.config.IconChoice;
 import net.raumzeitfalle.repackage.config.InstallerConfig;
-import net.raumzeitfalle.repackage.config.InstallerConfig.Shortcut;
+import net.raumzeitfalle.repackage.config.InstallerConfig.IconField;
 import net.raumzeitfalle.repackage.config.Problem;
 
-/** Creates Windows icons from the images that the user selected for start menu entries. */
+/** Creates Windows icons from the images that the user selected for the application and its start menu entries. */
 @ApplicationScoped
 class IconConverter {
 
@@ -41,11 +42,11 @@ class IconConverter {
     /** Lets the user know before the upload if an icon cannot be converted. */
     List<Problem> problems(InstallerConfig config) {
         List<Problem> problems = new ArrayList<>();
-        for (int i = 0; i < config.shortcuts().size(); i++) {
-            Shortcut shortcut = config.shortcuts().get(i);
-            String name = shortcut.iconUpload() == null ? shortcut.iconPath() : shortcut.iconUpload().fileName();
+        for (IconField icon : config.iconFields()) {
+            IconChoice choice = icon.choice();
+            String name = choice.iconUpload() == null ? choice.iconPath() : choice.iconUpload().fileName();
             if (name != null && name.toLowerCase(Locale.ROOT).endsWith(".svg") && svgTool().isEmpty()) {
-                problems.add(new Problem("shortcuts[" + i + "].iconPath", SVG_TOOL_MISSING));
+                problems.add(new Problem(icon.field(), SVG_TOOL_MISSING));
             }
         }
         return problems;

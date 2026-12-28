@@ -115,8 +115,11 @@ If there are several jobs, the tab *Build* has a list to switch between them.
 
 ## Icons
 
-The icon of a start menu entry can be uploaded, or be a file of the package. SVG, PNG and JPEG images are converted to a
-Windows icon with 128, 96, 64, 48, 32, 24 and 16 pixels, without the sizes that are larger than the image. Transparency
+The application and each entry in the start menu can have an icon, which is uploaded or a file of the package. Windows
+shows the icon of the application in the list of installed apps. If none is selected, it is the first one of the start menu.
+The MSI file itself always has the icon of Windows Installer, that cannot be changed.
+
+SVG, PNG and JPEG images are converted to a Windows icon with 128, 96, 64, 48, 32, 24 and 16 pixels, without the sizes that are larger than the image. Transparency
 is kept, and images that are not square are centered. ICO files are used as they are.
 
 ImageMagick is not needed. PNG and JPEG images are converted in Java. SVG images are drawn by `rsvg-convert` from librsvg:

@@ -76,5 +76,13 @@
 
   <datalist id="package-files"></datalist>
   <datalist id="package-icons"></datalist>
+
+  <template id="icon-input">
+    <div class="input-group input-group-sm">
+      <input data-key="iconPath" class="form-control" list="package-icons" spellcheck="false">
+      <label class="btn btn-outline-secondary" title="ICO, SVG, PNG or JPEG. Images are converted to icons and keep their transparency.">Upload…<input type="file" class="visually-hidden" data-action="icon" accept=".ico,.svg,.png,.jpg,.jpeg"></label>
+      <button type="button" class="btn btn-outline-secondary" data-action="clear-icon" aria-label="Use the default icon" title="Use the default icon">×</button>
+    </div>
+  </template>
 </body>
 </html>

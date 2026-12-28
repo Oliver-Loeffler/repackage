@@ -21,9 +21,11 @@ import java.util.stream.IntStream;
 import jakarta.enterprise.context.ApplicationScoped;
 
 import net.raumzeitfalle.repackage.config.FormattedText;
+import net.raumzeitfalle.repackage.config.IconChoice;
 import net.raumzeitfalle.repackage.config.InstallerConfig;
 import net.raumzeitfalle.repackage.config.InstallerConfig.EnvironmentMode;
 import net.raumzeitfalle.repackage.config.InstallerConfig.EnvironmentVariable;
+import net.raumzeitfalle.repackage.config.InstallerConfig.IconField;
 import net.raumzeitfalle.repackage.config.InstallerConfig.ShortcutType;
 import net.raumzeitfalle.repackage.config.InstallerConfig.UserLocation;
 import net.raumzeitfalle.repackage.config.Payload;
@@ -63,9 +65,9 @@ public class WixGenerator {
         return template.data("wix", new Builder(config, payload, layout).build()).render();
     }
 
-    /** Where the icon of a start menu entry is expected if it was uploaded or created from an image. */
-    public static String preparedIcon(int shortcutIndex) {
-        return "assets/shortcut-" + shortcutIndex + ".ico";
+    /** Where an icon is expected if it was uploaded or created from an image. */
+    public static String preparedIcon(IconField icon) {
+        return "assets/" + icon.name() + ".ico";
     }
 
     /** Where the contents of a file are, which may be stored under the name of another one. */
@@ -93,12 +95,15 @@ public class WixGenerator {
         }
 
         WixDocument build() {
+            // In the order of the fields: the first icon becomes the one of the application.
+            List<String> iconIds = new ArrayList<>();
+            config.iconFields().forEach(icon -> iconIds.add(iconId(icon)));
             addDirectoryPath(baseDirectory(), config.effectiveSubdirectory(), INSTALL_DIRECTORY,
                     installDirectoryComponents());
             addPayloadDirectories();
             if (!config.shortcuts().isEmpty()) {
                 addDirectoryPath("ProgramMenuFolder", config.effectiveStartMenuFolder(), MENU_DIRECTORY,
-                        List.of(menuComponent()));
+                        List.of(menuComponent(iconIds.subList(1, iconIds.size()))));
             }
             createParentDirectories();
             directories.forEach(directory -> directory.components().forEach(c -> componentIds.add(c.id())));
@@ -255,7 +260,8 @@ public class WixGenerator {
             return registryComponent(directoryId(path), true, List.of(), List.of());
         }
 
-        private Component menuComponent() {
+        /** @param iconIds one for each entry, or null for its default icon */
+        private Component menuComponent(List<String> iconIds) {
             List<Shortcut> shortcuts = new ArrayList<>();
             for (int i = 0; i < config.shortcuts().size(); i++) {
                 InstallerConfig.Shortcut shortcut = config.shortcuts().get(i);
@@ -264,21 +270,22 @@ public class WixGenerator {
                 shortcuts.add(new Shortcut(id("lnk", shortcut.name()), text(shortcut.name()),
                         text("[INSTALLDIR]" + FormattedText.escape(target.replace('/', '\\'))),
                         url ? "" : text(FormattedText.escape(shortcut.arguments())), text(shortcut.description()),
-                        iconId(shortcut, i)));
+                        iconIds.get(i)));
             }
             return registryComponent("StartMenu", false, shortcuts, List.of());
         }
 
-        private String iconId(InstallerConfig.Shortcut shortcut, int index) {
+        private String iconId(IconField icon) {
+            IconChoice choice = icon.choice();
             String source;
-            if (shortcut.iconUpload() != null) {
-                source = preparedIcon(index);
-            } else if (!shortcut.iconPath().isEmpty()) {
-                Optional<PayloadFile> file = payload.file(shortcut.iconPath());
+            if (choice.iconUpload() != null) {
+                source = preparedIcon(icon);
+            } else if (!choice.iconPath().isEmpty()) {
+                Optional<PayloadFile> file = payload.file(choice.iconPath());
                 if (file.isEmpty()) {
                     return null; // wixl would fail, the default icon is better if the ZIP is not known yet
                 }
-                source = shortcut.usesIcoFile() ? payloadPath(file.get(), layout) : preparedIcon(index);
+                source = choice.usesIcoFile() ? payloadPath(file.get(), layout) : preparedIcon(icon);
             } else {
                 return null;
             }

@@ -80,6 +80,7 @@ public final class ConfigValidator {
         if (!config.startMenuFolder().isEmpty()) {
             addIfPresent("startMenuFolder", WindowsPath.problemWithPath(config.startMenuFolder()));
         }
+        checkIcon("iconPath", config);
     }
 
     private void checkVersion() {
@@ -114,12 +115,16 @@ public final class ConfigValidator {
                     addIfPresent(field + "arguments", FormattedText.problem(shortcut.arguments()));
                 }
             }
-            if (shortcut.iconUpload() == null && !shortcut.iconPath().isEmpty()) {
-                if (!ICON.matcher(shortcut.iconPath()).find()) {
-                    add(field + "iconPath", "must be an ICO, SVG, PNG or JPEG file");
-                } else {
-                    checkInstalledFile(field + "iconPath", shortcut.iconPath());
-                }
+            checkIcon(field + "iconPath", shortcut);
+        }
+    }
+
+    private void checkIcon(String field, IconChoice icon) {
+        if (icon.iconUpload() == null && !icon.iconPath().isEmpty()) {
+            if (!ICON.matcher(icon.iconPath()).find()) {
+                add(field, "must be an ICO, SVG, PNG or JPEG file");
+            } else {
+                checkInstalledFile(field, icon.iconPath());
             }
         }
     }

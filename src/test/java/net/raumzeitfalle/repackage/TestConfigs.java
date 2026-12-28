@@ -15,13 +15,21 @@ public final class TestConfigs {
     public static InstallerConfig config(Scope scope, List<Shortcut> shortcuts, List<EnvironmentVariable> environment,
             List<ExtraItem> extras, Dialogs dialogs, Zip zip) {
         return new InstallerConfig("My App", "Acme", "1.2.3", UPGRADE_CODE, scope, Arch.X64, UserLocation.LOCAL,
-                "Acme/My App", "", shortcuts, environment, extras, dialogs, null, zip);
+                "Acme/My App", "", "", null, shortcuts, environment, extras, dialogs, null, zip);
     }
 
     public static InstallerConfig with(InstallerConfig config, Packaging packaging) {
         return new InstallerConfig(config.name(), config.manufacturer(), config.version(), config.upgradeCode(),
                 config.scope(), config.arch(), config.userLocation(), config.subdirectory(), config.startMenuFolder(),
-                config.shortcuts(), config.environment(), config.extras(), config.dialogs(), packaging, config.zip());
+                config.iconPath(), config.iconUpload(), config.shortcuts(), config.environment(), config.extras(),
+                config.dialogs(), packaging, config.zip());
+    }
+
+    public static InstallerConfig withIcon(InstallerConfig config, String path, Upload upload) {
+        return new InstallerConfig(config.name(), config.manufacturer(), config.version(), config.upgradeCode(),
+                config.scope(), config.arch(), config.userLocation(), config.subdirectory(), config.startMenuFolder(),
+                path, upload, config.shortcuts(), config.environment(), config.extras(), config.dialogs(),
+                config.packaging(), config.zip());
     }
 
     public static InstallerConfig withZip(boolean stripRoot, String... paths) {

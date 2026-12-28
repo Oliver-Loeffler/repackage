@@ -16,6 +16,7 @@ import net.raumzeitfalle.repackage.config.InstallerConfig.EnvironmentVariable;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Scope;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Shortcut;
 import net.raumzeitfalle.repackage.config.InstallerConfig.ShortcutType;
+import net.raumzeitfalle.repackage.config.InstallerConfig.Upload;
 import net.raumzeitfalle.repackage.config.InstallerConfig.UserLocation;
 
 class ConfigValidatorTest {
@@ -32,7 +33,7 @@ class ConfigValidatorTest {
     @Test
     void packagesAre64BitByDefault() {
         assertEquals(Arch.X64, new InstallerConfig(null, null, null, null, Scope.PER_USER, null, null, null, null, null,
-                null, null, null, null, null).arch());
+                null, null, null, null, null, null, null).arch());
     }
 
     @Test
@@ -40,7 +41,7 @@ class ConfigValidatorTest {
         assertEquals(
                 List.of("name", "manufacturer", "version", "upgradeCode", "scope", "zip"),
                 fields(new InstallerConfig(null, null, null, null, null, null, null, null, null, null, null, null, null,
-                        null, null)));
+                        null, null, null, null)));
         assertEquals(
                 List.of("shortcuts[0].target", "shortcuts[1].name", "shortcuts[1].target", "environment[0].name",
                         "environment[0].value"),
@@ -56,10 +57,23 @@ class ConfigValidatorTest {
             "1.0-SNAPSHOT,false" })
     void checksVersion(String version, boolean valid) {
         InstallerConfig config = new InstallerConfig("App", "Acme", version, TestConfigs.UPGRADE_CODE,
-                Scope.PER_MACHINE, Arch.X86, UserLocation.LOCAL, "", "", null, null, null, null, null,
+                Scope.PER_MACHINE, Arch.X86, UserLocation.LOCAL, "", "", "", null, null, null, null, null, null,
                 zip(false, "a.txt"));
 
         assertEquals(valid ? List.of() : List.of("version"), fields(config));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ ",true", "IMG\\logo.PNG,true", "img/logo.svg,false", "app.exe,false" })
+    void checksIcons(String path, boolean valid) {
+        InstallerConfig config = config(Scope.PER_USER,
+                List.of(new Shortcut("App", ShortcutType.FILE, "app.exe", "", "", path, null)), List.of(), List.of(),
+                null, zip(false, "app.exe", "img/logo.png"));
+
+        assertEquals(valid ? List.of() : List.of("iconPath", "shortcuts[0].iconPath"),
+                fields(TestConfigs.withIcon(config, path, null)));
+        assertEquals(List.of(), fields(TestConfigs.withIcon(config(Scope.PER_USER, List.of(), List.of(), List.of(),
+                null, config.zip()), path, new Upload("icon", "logo.png"))), "an upload has precedence");
     }
 
     @Test

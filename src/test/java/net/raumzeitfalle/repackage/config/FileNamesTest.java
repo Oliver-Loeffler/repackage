@@ -56,6 +56,6 @@ class FileNamesTest {
 
     private static InstallerConfig config(String name, String version) {
         return new InstallerConfig(name, null, version, null, null, null, null, null, null, null, null, null, null,
-                null, null);
+                null, null, null, null);
     }
 }

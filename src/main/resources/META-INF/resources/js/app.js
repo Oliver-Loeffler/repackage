@@ -13,6 +13,7 @@ const DOCUMENTS = /\.(chm|pdf|html?|txt|md|rtf|docx?)$/i;
  * without a "file" comes from an opened configuration, and the user has to select that file again.
  */
 const state = {
+  application: { iconPath: '', icon: null },
   zip: { file: null, fileName: '', entries: [] },
   shortcuts: [],
   environment: [],
@@ -147,6 +148,44 @@ function randomUuid() {
 
 $('new-uuid').addEventListener('click', () => { $('upgradeCode').value = randomUuid(); });
 
+function renderApplicationIcon() {
+  const icon = iconInput(state.application, 'iconPath', 'First icon of the start menu');
+  icon.querySelector('[data-key=iconPath]').id = 'application-icon';
+  $('panel-application').querySelector('[data-role=icon]').replaceChildren(icon);
+}
+
+/* Icons of the application and the start menu */
+
+/** An input for a file of the package or an upload, which are "iconPath" and "icon" of the item. */
+function iconInput(item, field, placeholder) {
+  const element = clone('icon-input');
+  const input = element.querySelector('[data-key=iconPath]');
+  input.dataset.field = field;
+  input.placeholder = placeholder;
+  input.addEventListener('input', () => { item.iconPath = input.value; });
+  const show = () => {
+    const upload = item.icon;
+    clearProblem(input);
+    input.readOnly = upload !== null;
+    input.value = upload ? (upload.file ? `Upload: ${upload.fileName}` : `Select ${upload.fileName} again`) : item.iconPath;
+  };
+  show();
+  element.querySelector('[data-action=icon]').addEventListener('change', event => {
+    const file = event.target.files[0];
+    if (file) {
+      item.icon = { file, fileName: file.name };
+      event.target.value = ''; // otherwise the same file could not be selected again after "clear-icon"
+      show();
+    }
+  });
+  element.querySelector('[data-action=clear-icon]').addEventListener('click', () => {
+    item.icon = null;
+    item.iconPath = '';
+    show();
+  });
+  return element;
+}
+
 /* Lists: start menu, environment variables, additional files */
 
 /** Connects the inputs with a data-key to the properties of the item. */
@@ -203,6 +242,8 @@ function renderShortcuts() {
     card.querySelector('[data-role=target-label]').textContent = url ? 'Address' : 'File';
     card.querySelectorAll('[data-type]').forEach(e => { e.hidden = e.dataset.type !== item.type; });
     bind(card, item, `shortcuts[${i}]`);
+    card.querySelector('[data-role=icon]').append(iconInput(item, `shortcuts[${i}].iconPath`,
+      url ? 'Default icon, or an image of the package' : 'Icon of the file, or an image of the package'));
     // Labels need the id of their input to be connected with it.
     card.querySelectorAll('[data-key]').forEach(input => {
       input.id = `shortcut-${i}-${input.dataset.key}`;
@@ -221,26 +262,6 @@ function renderShortcuts() {
       });
     }
 
-    const icon = card.querySelector('[data-key=iconPath]');
-    const showIcon = () => {
-      const upload = item.icon;
-      icon.readOnly = upload !== null;
-      icon.value = upload ? (upload.file ? `Upload: ${upload.fileName}` : `Select ${upload.fileName} again`) : item.iconPath;
-      icon.placeholder = url ? 'Default icon, or an image of the package' : 'Icon of the file, or an image of the package';
-    };
-    showIcon();
-    card.querySelector('[data-action=icon]').addEventListener('change', event => {
-      const file = event.target.files[0];
-      if (file) {
-        item.icon = { file, fileName: file.name };
-        showIcon();
-      }
-    });
-    card.querySelector('[data-action=clear-icon]').addEventListener('click', () => {
-      item.icon = null;
-      item.iconPath = '';
-      showIcon();
-    });
     removeButton(card, state.shortcuts, item, renderShortcuts);
     return card;
   }));
@@ -387,6 +408,8 @@ function collect() {
   const config = Object.fromEntries(TEXT_FIELDS.map(id => [id, $(id).value]));
   Object.assign(config, {
     scope: scope(),
+    iconPath: state.application.iconPath,
+    iconUpload: upload(state.application.icon),
     environment: state.environment,
     shortcuts: state.shortcuts.map(({ icon, ...shortcut }) => ({ ...shortcut, iconUpload: upload(icon) })),
     extras: state.extras.map(item => ({
@@ -421,6 +444,7 @@ function apply(config) {
   state.zip = { file: null, fileName: config.zip.fileName, entries: config.zip.entries };
   $('zip-file').value = '';
   $('strip-root').checked = config.zip.stripRoot;
+  state.application = { iconPath: config.iconPath ?? '', icon: missing(config.iconUpload) };
   state.environment = config.environment;
   state.shortcuts = config.shortcuts.map(({ iconUpload, ...shortcut }) => ({ ...shortcut, icon: missing(iconUpload) }));
   state.extras = config.extras.map(({ upload, ...item }) => ({ ...item, ...missing(upload) }));
@@ -448,6 +472,7 @@ function missingFiles() {
   if (state.zip.fileName) {
     check('zip', state.zip);
   }
+  check('iconPath', state.application.icon);
   state.shortcuts.forEach((s, i) => check(`shortcuts[${i}].iconPath`, s.icon));
   state.extras.filter(e => !e.directory).forEach(e => check(`extras[${state.extras.indexOf(e)}].path`, e));
   if ($('wizard').checked) {
@@ -575,16 +600,19 @@ function message(text, error = false) {
 function clearProblems() {
   $('problems').hidden = true;
   document.querySelectorAll('[aria-invalid], [data-invalid]').forEach(e => {
-    e.removeAttribute('aria-invalid');
-    e.classList.remove('is-invalid');
+    clearProblem(e);
     delete e.dataset.invalid;
   });
 }
 
+function clearProblem(input) {
+  input.removeAttribute('aria-invalid');
+  input.classList.remove('is-invalid');
+}
+
 // A field is not marked any more as soon as the user changes something in it.
 document.addEventListener('input', event => {
-  event.target.removeAttribute('aria-invalid');
-  event.target.classList.remove('is-invalid');
+  clearProblem(event.target);
   const group = event.target.closest('[data-invalid]');
   if (group) {
     delete group.dataset.invalid;
@@ -593,7 +621,7 @@ document.addEventListener('input', event => {
 
 const FIELD_NAMES = {
   name: 'Name', version: 'Version', manufacturer: 'Manufacturer', upgradeCode: 'Installer UUID', scope: 'Install for',
-  arch: 'Architecture', userLocation: 'Location', subdirectory: 'Subfolder', startMenuFolder: 'Start menu folder', zip: 'ZIP file',
+  arch: 'Architecture', userLocation: 'Location', subdirectory: 'Subfolder', startMenuFolder: 'Start menu folder', iconPath: 'Icon', zip: 'ZIP file',
   server: 'Server', 'packaging.stripDebug': 'Debug symbols', 'packaging.cabinets': 'Cabinets',
 };
 const LIST_NAMES = { shortcuts: 'Start menu entry', environment: 'Environment variable', extras: 'Additional file', dialogs: 'Dialogs' };
@@ -660,6 +688,7 @@ tabs.forEach((tab, i) => {
 
 function render() {
   renderLocation();
+  renderApplicationIcon();
   renderZip();
   renderVariables();
   renderShortcuts();

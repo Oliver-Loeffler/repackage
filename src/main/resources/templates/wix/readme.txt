@@ -65,8 +65,8 @@ Contents
                Files with the same content are only contained once. The others are
                listed as CopyFile in main.wxs, Windows creates them.
 {/if}
-  assets/      Icons of the start menu entries that were uploaded or created from
-               images, if there are any.
+  assets/      Icons of the application and its start menu entries that were uploaded
+               or created from images, if there are any.
   License.rtf  The license and ...
   ui/bitmaps/  ... the images for the dialogs, if there are any. wixl finds them by
                these names in the current directory.

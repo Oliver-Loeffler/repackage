@@ -1,13 +1,14 @@
 package net.raumzeitfalle.repackage.config;
 
+import java.util.ArrayList;
 import java.util.List;
-import java.util.Locale;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
 /**
  * Everything the user enters in the front end. A saved configuration is this structure as JSON, see
- * {@link FileNames#configuration} for its name.
+ * {@link FileNames#configuration} for its name. The icon in it is the one of the application, which Windows shows in the
+ * list of the installed ones.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record InstallerConfig(
@@ -20,12 +21,14 @@ public record InstallerConfig(
         UserLocation userLocation,
         String subdirectory,
         String startMenuFolder,
+        String iconPath,
+        Upload iconUpload,
         List<Shortcut> shortcuts,
         List<EnvironmentVariable> environment,
         List<ExtraItem> extras,
         Dialogs dialogs,
         Packaging packaging,
-        Zip zip) {
+        Zip zip) implements IconChoice {
 
     public InstallerConfig {
         name = trim(name);
@@ -35,6 +38,7 @@ public record InstallerConfig(
         arch = arch == null ? Arch.X64 : arch;
         subdirectory = trim(subdirectory);
         startMenuFolder = trim(startMenuFolder);
+        iconPath = trim(iconPath);
         shortcuts = copy(shortcuts);
         environment = copy(environment);
         extras = copy(extras);
@@ -64,14 +68,10 @@ public record InstallerConfig(
         SET, APPEND, PREPEND
     }
 
-    /**
-     * @param target path inside the installation directory, or the address for {@link ShortcutType#URL}
-     * @param iconPath path of an icon or image inside the installation directory
-     * @param iconUpload an uploaded icon or image, takes precedence over {@code iconPath}
-     */
+    /** @param target path inside the installation directory, or the address for {@link ShortcutType#URL} */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Shortcut(String name, ShortcutType type, String target, String arguments, String description,
-            String iconPath, Upload iconUpload) {
+            String iconPath, Upload iconUpload) implements IconChoice {
         public Shortcut {
             name = trim(name);
             type = type == null ? ShortcutType.FILE : type;
@@ -79,11 +79,6 @@ public record InstallerConfig(
             arguments = trim(arguments);
             description = trim(description);
             iconPath = trim(iconPath);
-        }
-
-        /** Whether the file at {@link #iconPath} can be used directly. Images have to be converted. */
-        public boolean usesIcoFile() {
-            return iconPath.toLowerCase(Locale.ROOT).endsWith(".ico");
         }
     }
 
@@ -172,9 +167,28 @@ public record InstallerConfig(
     public record ZipItem(String path, long size) {
     }
 
+    /**
+     * A place where an icon can be selected.
+     *
+     * @param field the field of the front end
+     * @param name a unique name for files that belong to it
+     */
+    public record IconField(String field, String name, IconChoice choice) {
+    }
+
+    /** All places where an icon can be selected, whether there is one or not. The first one is the application. */
+    public List<IconField> iconFields() {
+        List<IconField> fields = new ArrayList<>();
+        fields.add(new IconField("iconPath", "application", this));
+        for (int i = 0; i < shortcuts.size(); i++) {
+            fields.add(new IconField("shortcuts[" + i + "].iconPath", "shortcut-" + i, shortcuts.get(i)));
+        }
+        return fields;
+    }
+
     public InstallerConfig withZipEntries(List<ZipItem> entries) {
         return new InstallerConfig(name, manufacturer, version, upgradeCode, scope, arch, userLocation, subdirectory,
-                startMenuFolder, shortcuts, environment, extras, dialogs, packaging,
+                startMenuFolder, iconPath, iconUpload, shortcuts, environment, extras, dialogs, packaging,
                 new Zip(zip.fileName(), zip.stripRoot(), entries));
     }
 
