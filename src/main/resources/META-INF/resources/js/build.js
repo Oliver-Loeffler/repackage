@@ -1,5 +1,6 @@
 // The tab "Build": uploads the files and follows the job.
 
+import { MAINTENANCE, showMaintenanceMode } from './mode.js';
 import { isLoggedIn, SESSION_ENDED } from './session.js';
 
 const $ = id => document.getElementById(id);
@@ -21,6 +22,10 @@ const BADGES = {
 
 /** The job that is shown. The others continue on the server. */
 let current = null;
+/** Increased each time a job is shown, to end the loop for the one before. */
+let view = 0;
+/** Whether the state of the job that is shown is final. */
+let ended = false;
 
 /** The jobs of this browser tab, so that a new one does not hide the results of those before. */
 const STORAGE_KEY = 'repackage-jobs';
@@ -30,12 +35,23 @@ const jobs = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? '[]');
 function renderJobs() {
   $('job-row').hidden = jobs.length < 2;
   $('job-select').replaceChildren(...jobs.map(job => new Option(job.label, job.id, false, job.id === current)));
+  if (!jobs.some(job => job.id === current)) {
+    $('job-select').selectedIndex = -1;
+  }
 }
 
 function addJob(id, label) {
   if (!jobs.some(job => job.id === id)) {
     jobs.unshift({ id, label });
     jobs.splice(MAX_JOBS);
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(jobs));
+  }
+}
+
+function removeJob(id) {
+  const index = jobs.findIndex(job => job.id === id);
+  if (index >= 0) {
+    jobs.splice(index, 1);
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(jobs));
   }
 }
@@ -88,10 +104,15 @@ function showActions(status) {
   $('job-restart').disabled = false;
 }
 
-/** Sends a request for the job that is shown. Returns whether the server got it, no matter what it does with it. */
+/** Sends a request for the job that is shown. Returns false if the server did not get it, or rejects every job. */
 async function send(action) {
   try {
-    return isLoggedIn(await fetch(`/api/jobs/${current}/${action}`, { method: 'POST' }));
+    const response = await fetch(`/api/jobs/${current}/${action}`, { method: 'POST' });
+    if (response.status === MAINTENANCE) {
+      showMaintenanceMode(true);
+      return false;
+    }
+    return isLoggedIn(response);
   } catch {
     return false;
   }
@@ -136,6 +157,7 @@ function upload(url, form, onProgress, signal) {
     });
     request.addEventListener('load', () => request.status === 200 ? resolve(request.response.id)
       : reject(new Error(!isLoggedIn(request) ? SESSION_ENDED
+        : request.status === MAINTENANCE ? 'The application is in maintenance mode and does not accept new jobs'
         : request.status === 413 ? 'The files are too large for the server'
         : request.status === 507 ? 'The server does not have enough disk space'
         : request.status === 500 ? 'The server could not store the files, its disk may be full'
@@ -150,6 +172,7 @@ function upload(url, form, onProgress, signal) {
 /** Uploads everything and returns when the job was created; the build itself continues in the background. */
 export async function startJob(goal, name, form) {
   current = null;
+  view++;
   reset();
   showStatus('RUNNING', 'Uploading…');
   const showProgress = progress => {
@@ -182,16 +205,18 @@ export async function startJob(goal, name, form) {
  * @param save starts the download of the bundle as soon as it is complete
  */
 export async function showJob(id, save = false) {
+  const own = ++view;
+  ended = false;
   current = id;
   addJob(id, `Job ${id.slice(0, 8)}`);
   renderJobs();
   history.replaceState(null, '', `#job=${id}`);
   reset();
   let next = 0;
-  while (current === id) {
+  while (view === own) {
     try {
       const response = await fetch(`/api/jobs/${id}?from=${next}`);
-      if (current !== id) {
+      if (view !== own) {
         return;
       }
       if (!isLoggedIn(response)) {
@@ -200,7 +225,12 @@ export async function showJob(id, save = false) {
         continue;
       }
       if (response.status === 404) {
-        showStatus('FAILED', 'This build does not exist any more');
+        showStatus('FAILED', 'This job does not exist any more');
+        $('build-status').className = 'text-body-secondary';
+        $('build-badge').hidden = true;
+        removeJob(id);
+        renderJobs();
+        ended = true;
         return;
       }
       const state = await response.json();
@@ -210,6 +240,7 @@ export async function showJob(id, save = false) {
       showActions(state.status);
       showArtifacts(id, state.finished ? state.artifacts : []);
       if (state.finished) {
+        ended = true;
         if (save && state.artifacts.some(artifact => artifact.file === BUNDLE_FILE)) {
           const href = `/api/jobs/${id}/files/${BUNDLE_FILE}`;
           Object.assign(document.createElement('a'), { href, download: '' }).click();
@@ -220,5 +251,12 @@ export async function showJob(id, save = false) {
       showStatus('RUNNING', 'The connection to the server is interrupted, trying again…');
     }
     await pause();
+  }
+}
+
+/** Has to be called after jobs were deleted on the server. One that is waiting or running still exists. */
+export function refreshJob() {
+  if (current !== null && ended) {
+    showJob(current);
   }
 }

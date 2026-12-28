@@ -17,6 +17,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.stream.Collectors;
 
 import jakarta.enterprise.context.ApplicationScoped;
 import jakarta.enterprise.event.Observes;
@@ -57,6 +58,8 @@ public class PackagingService {
     private final BundleWriter bundleWriter;
     private final ThreadPoolExecutor executor;
     private final Map<String, Job> jobs = new ConcurrentHashMap<>();
+    /** Only a restart of the application ends this mode, so it must not be stored or reset anywhere. */
+    private volatile boolean maintenanceMode;
 
     public PackagingService(PackagingConfig settings, WorkDirectory workDirectory, MsiTools tools,
             SymbolStripper stripper, IconConverter icons, WixGenerator generator, BundleWriter bundleWriter) {
@@ -119,7 +122,6 @@ public class PackagingService {
                 Files.move(upload.getValue(), target);
                 job.files().put(upload.getKey(), target);
             }
-            jobs.put(job.id(), job);
             enqueue(job);
             return job;
         } catch (IOException | RuntimeException e) {
@@ -130,7 +132,10 @@ public class PackagingService {
         }
     }
 
-    private void enqueue(Job job) {
+    /** Synchronized like the start of the maintenance mode: after that, no job can appear any more. */
+    private synchronized void enqueue(Job job) {
+        rejectInMaintenanceMode();
+        jobs.put(job.id(), job);
         job.log().info("Waiting for a free slot");
         executor.execute(new Task(job));
     }
@@ -170,17 +175,47 @@ public class PackagingService {
         }
     }
 
+    public void cancelAll() {
+        Map<Boolean, List<Job>> byWaiting = jobs.values().stream()
+                .collect(Collectors.partitioningBy(job -> job.status() == Job.Status.QUEUED));
+        // Otherwise a waiting job would start as soon as a running one has stopped.
+        byWaiting.get(true).forEach(this::cancel);
+        byWaiting.get(false).forEach(this::cancel);
+    }
+
     /**
      * Starts a cancelled job again, with the same settings and files.
      *
      * @return false if the job is not cancelled
      */
-    public boolean restart(Job job) throws IOException {
+    public synchronized boolean restart(Job job) throws IOException {
+        rejectInMaintenanceMode();
         if (!job.reset()) {
             return false;
         }
         enqueue(job);
         return true;
+    }
+
+    private void rejectInMaintenanceMode() {
+        if (maintenanceMode) {
+            throw new MaintenanceModeException();
+        }
+    }
+
+    /**
+     * New jobs are rejected from now on, and cancelled ones cannot be restarted. Those that are waiting or running
+     * continue. There is no way back except for a restart of the application.
+     */
+    public synchronized void startMaintenanceMode(String user) {
+        if (!maintenanceMode) {
+            maintenanceMode = true;
+            LOG.warnf("%s has started the maintenance mode, new jobs are rejected until the next restart", user);
+        }
+    }
+
+    public boolean maintenanceMode() {
+        return maintenanceMode;
     }
 
     private void run(Job job) {
@@ -447,10 +482,54 @@ public class PackagingService {
 
     @Scheduled(every = "1h")
     void deleteOldJobs() throws IOException {
-        workDirectory.deleteOlderThan(Instant.now().minus(settings.retention()), directory -> {
-            Job job = jobs.get(directory.substring(Job.DIRECTORY_PREFIX.length()));
-            return job != null && !job.status().finished();
-        });
-        jobs.values().removeIf(job -> !Files.exists(job.directory()));
+        Instant limit = Instant.now().minus(settings.retention());
+        deleteEndedJobs(limit);
+        // Leftovers that do not belong to a job any more.
+        workDirectory.deleteOlderThan(limit, directory -> jobs.containsKey(id(directory)));
+    }
+
+    /** Deletes all jobs that have ended, with their results, logs and uploads. */
+    public void deleteEndedJobs() {
+        deleteEndedJobs(Instant.MAX);
+    }
+
+    private void deleteEndedJobs(Instant limit) {
+        for (Job job : jobs.values()) {
+            if (!workDirectory.isNewerThan(limit, job.directory()) && job.discard()) {
+                jobs.remove(job.id());
+                workDirectory.delete(job.directory());
+            }
+        }
+    }
+
+    private static String id(String directory) {
+        return directory.substring(Job.DIRECTORY_PREFIX.length());
+    }
+
+    /**
+     * @param free the free space on the disk with the directory
+     * @param reserve what new jobs have to leave of it
+     * @param used the size of all files in the directory
+     * @param deletable the part of it that belongs to jobs that have ended
+     */
+    public record Overview(String directory, long free, long reserve, long used, long deletable, long running,
+            long waiting, boolean maintenanceMode) {
+    }
+
+    public Overview overview() throws IOException {
+        List<Job.Status> active = jobs.values().stream().map(Job::status).filter(status -> !status.finished()).toList();
+        long waiting = active.stream().filter(status -> status == Job.Status.QUEUED).count();
+        long used = 0;
+        long deletable = 0;
+        for (var entry : workDirectory.sizes().entrySet()) {
+            used += entry.getValue();
+            if (entry.getKey().startsWith(Job.DIRECTORY_PREFIX)) {
+                Job job = jobs.get(id(entry.getKey()));
+                deletable += job != null && job.status().finished() ? entry.getValue() : 0;
+            }
+        }
+        return new Overview(workDirectory.path().toString(), workDirectory.freeSpace(),
+                settings.minFreeSpace().asLongValue(), used, deletable, active.size() - waiting, waiting,
+                maintenanceMode);
     }
 }

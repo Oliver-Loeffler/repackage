@@ -35,6 +35,9 @@
     Install the package <code>msitools</code> (on Debian and Ubuntu also <code>wixl</code>) to build installers.</p>
   {/if}
 
+  <p id="maintenance-mode" class="alert alert-warning frame" role="alert"{#if !maintenanceMode} hidden{/if}><strong>Maintenance mode:</strong>
+    new jobs are not accepted until Repackage has been restarted. The restart deletes all jobs, so download your results before. Configurations can still be saved.</p>
+
   <p id="session-ended" class="alert alert-warning frame" role="alert" hidden>Your session has ended.
     <a href="/login" target="_blank" class="alert-link">Log in again in a new tab</a>, then continue here. All settings and files on this page are kept.</p>
 
@@ -42,6 +45,7 @@
     <button type="button" class="nav-link active" role="tab" id="tab-setup" aria-controls="view-setup" aria-selected="true">Setup</button>
     <button type="button" class="nav-link" role="tab" id="tab-dialogs" aria-controls="view-dialogs" aria-selected="false" tabindex="-1">Dialogs &amp; License</button>
     <button type="button" class="nav-link" role="tab" id="tab-build" aria-controls="view-build" aria-selected="false" tabindex="-1">Build <span id="build-badge" class="badge" hidden></span></button>
+    <button type="button" class="nav-link" role="tab" id="tab-maintenance" aria-controls="view-maintenance" aria-selected="false" tabindex="-1">Maintenance</button>
   </nav>
 
   <section id="problems" class="alert alert-danger alert-dismissible frame" role="alert" hidden>
@@ -62,6 +66,9 @@
     </div>
     <div role="tabpanel" id="view-build" class="page" aria-labelledby="tab-build" hidden>
       {#include panels/build /}
+    </div>
+    <div role="tabpanel" id="view-maintenance" class="page" aria-labelledby="tab-maintenance" hidden>
+      {#include panels/maintenance /}
     </div>
   </main>
 

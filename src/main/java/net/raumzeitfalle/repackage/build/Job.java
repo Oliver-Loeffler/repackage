@@ -49,6 +49,7 @@ public final class Job {
     private final Map<String, Path> files = new HashMap<>();
     private volatile JobLog log;
     private volatile Status status = Status.QUEUED;
+    private boolean discarded;
     /** The thread that can be interrupted to stop the job. */
     private Thread thread;
 
@@ -133,12 +134,22 @@ public final class Job {
 
     /** @return false if the job is not cancelled, and cannot be started again */
     synchronized boolean reset() throws IOException {
-        if (status != Status.CANCELLED) {
+        if (status != Status.CANCELLED || discarded) {
             return false;
         }
         log = new JobLog(logFile());
         status = Status.QUEUED;
         return true;
+    }
+
+    /**
+     * Has to be called before the files of the job are deleted. It cannot be started again after that.
+     *
+     * @return false if the job still needs its files
+     */
+    synchronized boolean discard() {
+        discarded |= status.finished();
+        return discarded;
     }
 
     Path uploads() {

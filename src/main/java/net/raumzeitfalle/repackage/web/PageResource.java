@@ -13,6 +13,7 @@ import jakarta.ws.rs.core.MediaType;
 import jakarta.ws.rs.core.Response;
 
 import net.raumzeitfalle.repackage.build.MsiTools;
+import net.raumzeitfalle.repackage.build.PackagingService;
 import net.raumzeitfalle.repackage.config.FormattedText;
 
 import io.quarkus.qute.CheckedTemplate;
@@ -32,16 +33,19 @@ public class PageResource {
          * @param wixl null if it is not installed
          */
         static native TemplateInstance index(String user, String upgradeCode, List<String> references,
-                List<String> missingTools, MsiTools.Wixl wixl);
+                List<String> missingTools, MsiTools.Wixl wixl, boolean maintenanceMode,
+                boolean administrator);
 
         static native TemplateInstance login(boolean failed);
     }
 
     private final MsiTools tools;
+    private final PackagingService packaging;
     private final SecurityIdentity identity;
 
-    PageResource(MsiTools tools, SecurityIdentity identity) {
+    PageResource(MsiTools tools, PackagingService packaging, SecurityIdentity identity) {
         this.tools = tools;
+        this.packaging = packaging;
         this.identity = identity;
     }
 
@@ -50,7 +54,8 @@ public class PageResource {
     public TemplateInstance index() {
         return Templates.index(identity.getPrincipal().getName(),
                 UUID.randomUUID().toString().toUpperCase(Locale.ROOT), FormattedText.REFERENCES, tools.missing(),
-                tools.inspectWixl().orElse(null));
+                tools.inspectWixl().orElse(null), packaging.maintenanceMode(),
+                identity.hasRole(Roles.ADMINISTRATOR));
     }
 
     /** Quarkus processes the form of this page. */

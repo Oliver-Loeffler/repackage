@@ -13,6 +13,7 @@ import java.nio.file.attribute.FileTime;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -77,6 +78,20 @@ class WorkDirectoryTest {
 
         assertEquals(List.of("incoming", "job-active", "job-recent", "lock", "other"), names(directory));
         assertEquals(List.of(), names(directory.resolve("incoming")));
+    }
+
+    @Test
+    void countsLinkedFilesOnce() throws Exception {
+        WorkDirectory workDirectory = create(directory, 0);
+        workDirectory.open();
+        Path upload = Files.createDirectories(directory.resolve("job-1/uploads")).resolve("0");
+        Files.write(upload, new byte[5000]);
+        Files.createLink(Files.createDirectories(directory.resolve("job-1/sources/payload")).resolve("a"), upload);
+        Files.write(directory.resolve("job-1/sources/b"), new byte[1]);
+        Files.createDirectories(directory.resolve("incoming"));
+
+        assertEquals(Map.of("job-1", 3L * 4096, "incoming", 0L, "lock", 0L), workDirectory.sizes());
+        workDirectory.close();
     }
 
     @Test

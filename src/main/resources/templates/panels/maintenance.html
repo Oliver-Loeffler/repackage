@@ -1,0 +1,35 @@
+<section class="card panel" aria-labelledby="maintenance-title">
+  <div class="card-header">
+    <h2 id="maintenance-title" class="h6 mb-0">Maintenance</h2>
+    <span id="maintenance-message" class="text-body-secondary" role="status"></span>
+    <button type="button" id="maintenance-refresh" class="btn btn-outline-secondary btn-sm ms-auto">Refresh</button>
+  </div>
+  <div class="card-body">
+    <h3 class="h6">Disk space</h3>
+    <dl class="row gx-2 mb-1">
+      <dt class="col-3 fw-normal">Working directory</dt><dd class="col-9 mb-2"><code id="work-directory"></code></dd>
+      <dt class="col-3 fw-normal">Free</dt><dd class="col-9 mb-2"><span id="free-space"></span> <small id="reserve" class="text-body-secondary"></small></dd>
+      <dt class="col-3 fw-normal">Used</dt><dd class="col-9 mb-2"><span id="used-space"></span> <small id="deletable" class="text-body-secondary"></small></dd>
+    </dl>
+    <button type="button" id="delete-files" class="btn btn-outline-secondary btn-sm" disabled{#if !administrator} hidden{/if}>Delete temporary files…</button>
+    <p class="form-text text-body-secondary mb-0"{#if !administrator} hidden{/if}>Deletes the results, logs and uploaded files of all jobs that have ended. Jobs that are waiting or running keep theirs.</p>
+
+    <h3 class="h6 mt-4">Jobs</h3>
+    <dl class="row gx-2 mb-1">
+      <dt class="col-3 fw-normal">Running</dt><dd class="col-9 mb-2" id="running-jobs"></dd>
+      <dt class="col-3 fw-normal">Waiting</dt><dd class="col-9 mb-2" id="waiting-jobs"></dd>
+    </dl>
+    <button type="button" id="stop-jobs" class="btn btn-outline-secondary btn-sm" disabled{#if !administrator} hidden{/if}>Stop all jobs</button>
+    <p class="form-text text-body-secondary mb-0"{#if !administrator} hidden{/if}>Stops the jobs of all users. Their uploaded files are kept, so each job can be restarted on the tab Build until the temporary files are deleted.</p>
+
+    <h3 class="h6 mt-4">Maintenance mode</h3>
+    <dl class="row gx-2 mb-1">
+      <dt class="col-3 fw-normal">Status</dt><dd class="col-9 mb-2" id="mode-status"></dd>
+    </dl>
+    <button type="button" id="start-mode" class="btn btn-outline-secondary btn-sm" disabled{#if !administrator} hidden{/if}>Start maintenance mode…</button>
+    <p class="form-text text-body-secondary mb-0">Rejects new installers and bundles of all users, and cancelled jobs cannot be restarted. Jobs that are waiting or running continue. Only a restart of the application ends this mode.</p>
+    {#if !administrator}
+    <p class="text-body-secondary mt-4 mb-0">Only administrators can delete temporary files, stop all jobs and start the maintenance mode.</p>
+    {/if}
+  </div>
+</section>

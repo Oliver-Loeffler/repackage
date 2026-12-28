@@ -1,5 +1,8 @@
 import { readZip } from './zip.js';
 import { showJob, startJob } from './build.js';
+import { formatSize } from './format.js';
+import { showMaintenance } from './maintenance.js';
+import { showMaintenanceMode } from './mode.js';
 import { isLoggedIn, SESSION_ENDED } from './session.js';
 
 const $ = id => document.getElementById(id);
@@ -56,16 +59,6 @@ function zipFiles() {
     }
   }
   return files;
-}
-
-function formatSize(bytes) {
-  const units = ['bytes', 'KB', 'MB', 'GB'];
-  let unit = 0;
-  while (bytes >= 1024 && unit < units.length - 1) {
-    bytes /= 1024;
-    unit++;
-  }
-  return `${bytes.toLocaleString('en', { maximumFractionDigits: unit === 0 ? 0 : 1 })} ${units[unit]}`;
 }
 
 /* ZIP file */
@@ -564,7 +557,8 @@ async function submit(goal) {
       config.zip = { ...config.zip, entries: [] };
     }
     const size = [state.zip.file, ...uploads.values()].reduce((sum, file) => sum + (file?.size ?? 0), 0);
-    const { problems } = await (await post(`/api/validate?goal=${goal}&uploadSize=${size}`, config)).json();
+    const { problems, maintenanceMode } = await (await post(`/api/validate?goal=${goal}&uploadSize=${size}`, config)).json();
+    showMaintenanceMode(maintenanceMode);
     const missing = missingFiles().filter(problem => !zipOptional || problem.field !== 'zip');
     const all = [...missing, ...problems];
     if (all.length > 0) {
@@ -673,6 +667,9 @@ function selectTab(name) {
     tab.tabIndex = selected ? 0 : -1;
     $(tab.getAttribute('aria-controls')).hidden = !selected;
   });
+  if (name === 'maintenance') {
+    showMaintenance();
+  }
 }
 
 tabs.forEach((tab, i) => {

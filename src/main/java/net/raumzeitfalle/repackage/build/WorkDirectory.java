@@ -10,8 +10,12 @@ import java.nio.file.SimpleFileVisitor;
 import java.nio.file.StandardOpenOption;
 import java.nio.file.attribute.BasicFileAttributes;
 import java.time.Instant;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.function.Predicate;
 
 import jakarta.annotation.PostConstruct;
@@ -35,6 +39,8 @@ public class WorkDirectory {
     /** Quarkus stores uploads here while they are received, see application.properties. */
     private static final String INCOMING = "incoming";
     private static final String LOCK_FILE = "lock";
+    /** Most file systems store files in blocks of this size, which matters for packages with many small ones. */
+    private static final long BLOCK_SIZE = 4096;
 
     private final Path path;
     private final long minFreeSpace;
@@ -83,12 +89,54 @@ public class WorkDirectory {
      * @return a message for the user if there is not
      */
     public Optional<String> spaceProblem(long required) {
-        long available = Math.max(0, path.toFile().getUsableSpace() - minFreeSpace);
+        long available = Math.max(0, freeSpace() - minFreeSpace);
         if (required < available) {
             return Optional.empty();
         }
         return Optional.of("not enough disk space, about " + megabytes(required) + " are needed and "
                 + megabytes(available) + " are available");
+    }
+
+    long freeSpace() {
+        return path.toFile().getUsableSpace();
+    }
+
+    /** The disk space that the files in the directory need, by the name of each entry in it. */
+    Map<String, Long> sizes() throws IOException {
+        Map<String, Long> result = new HashMap<>();
+        try (var entries = Files.newDirectoryStream(path)) {
+            for (Path entry : entries) {
+                result.put(entry.getFileName().toString(), size(entry));
+            }
+        }
+        return result;
+    }
+
+    private static long size(Path fileOrDirectory) throws IOException {
+        // Uploads can be linked into the package, so they are found twice.
+        Set<Object> files = new HashSet<>();
+        long[] size = { 0 };
+        Files.walkFileTree(fileOrDirectory, new SimpleFileVisitor<>() {
+            @Override
+            public FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                if (attributes.fileKey() == null || files.add(attributes.fileKey())) {
+                    size[0] += Math.ceilDiv(attributes.size(), BLOCK_SIZE) * BLOCK_SIZE;
+                }
+                return FileVisitResult.CONTINUE;
+            }
+
+            // Running jobs delete files at the same time.
+            @Override
+            public FileVisitResult visitFileFailed(Path file, IOException e) {
+                return FileVisitResult.CONTINUE;
+            }
+
+            @Override
+            public FileVisitResult postVisitDirectory(Path directory, IOException e) {
+                return FileVisitResult.CONTINUE;
+            }
+        });
+        return size[0];
     }
 
     private static String megabytes(long bytes) {
@@ -126,6 +174,11 @@ public class WorkDirectory {
             }
         }
         return count;
+    }
+
+    /** @return false if the file does not exist any more */
+    boolean isNewerThan(Instant limit, Path file) {
+        return Files.exists(file) && !isOlder(file, limit);
     }
 
     private static boolean isOlder(Path file, Instant limit) {

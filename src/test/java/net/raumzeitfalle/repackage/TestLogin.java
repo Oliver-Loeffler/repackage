@@ -8,18 +8,37 @@ import org.junit.jupiter.api.extension.ExtensionContext;
 
 import io.restassured.RestAssured;
 import io.restassured.builder.RequestSpecBuilder;
+import io.restassured.specification.RequestSpecification;
 
 /** Sends all requests of a test as a user who is logged in. It has to be registered after {@code QuarkusTest}. */
 class TestLogin implements BeforeEachCallback, AfterEachCallback {
 
     static final String COOKIE = "quarkus-credential";
-    /** The user is in application.properties, but only exists for the tests. */
+    /** The users are in application.properties, but only exist for the tests. This one has the role "users". */
     static final String USER = "tester";
+    static final String ADMINISTRATOR = "test-admin";
+    /** Has neither of the two roles. */
+    static final String GUEST = "guest";
     static final String PASSWORD = "test";
 
     /** @return the cookie of the new session */
     static String login() {
-        return given().redirects().follow(false).formParam("j_username", USER).formParam("j_password", PASSWORD)
+        return login(USER);
+    }
+
+    /** Starts a request of another user, also in a test with this extension. */
+    static RequestSpecification as(String user) {
+        RequestSpecification before = RestAssured.requestSpecification;
+        RestAssured.requestSpecification = null;
+        try {
+            return given().redirects().follow(false).cookie(COOKIE, login(user));
+        } finally {
+            RestAssured.requestSpecification = before;
+        }
+    }
+
+    private static String login(String user) {
+        return given().redirects().follow(false).formParam("j_username", user).formParam("j_password", PASSWORD)
                 .post("/j_security_check").then().statusCode(302).extract().cookie(COOKIE);
     }
 

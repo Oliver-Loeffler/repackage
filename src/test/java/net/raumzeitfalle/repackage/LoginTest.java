@@ -3,6 +3,7 @@ package net.raumzeitfalle.repackage;
 import static io.restassured.RestAssured.given;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.endsWith;
+import static org.hamcrest.Matchers.equalTo;
 import static org.hamcrest.Matchers.not;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNull;
@@ -67,7 +68,9 @@ class LoginTest {
     /** A redirect would look like a successful answer to the scripts of the page. */
     @ParameterizedTest
     @CsvSource({ "GET,/api/jobs/x", "GET,/api/jobs/x/files/setup.msi", "POST,/api/validate", "POST,/api/configuration",
-            "POST,//api/configuration", "POST,/api/jobs/x/cancel", "POST,/api/jobs/x/restart", "GET,/api/unknown" })
+            "POST,//api/configuration", "POST,/api/jobs/x/cancel", "POST,/api/jobs/x/restart", "GET,/api/maintenance",
+            "POST,/api/maintenance/delete-files", "POST,/api/maintenance/stop-jobs",
+            "POST,/api/maintenance/start-mode", "GET,/api/unknown" })
     void requestsOfScriptsNeedLogin(String method, String path) {
         given().redirects().follow(false).urlEncodingEnabled(false).contentType(ContentType.JSON).request(method, path)
                 .then().statusCode(401).header("Location", (String) null);
@@ -161,6 +164,31 @@ class LoginTest {
         SecurityIdentity identity = identities.authenticateBlocking(new UsernamePasswordAuthenticationRequest(
                 TestLogin.USER, new PasswordCredential(TestLogin.PASSWORD.toCharArray())));
 
-        assertEquals(Set.of("testers"), identity.getRoles());
+        assertEquals(Set.of("users"), identity.getRoles());
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "GET,/", "GET,/js/app.js", "GET,/api/maintenance", "GET,//api/maintenance", "POST,/api/validate",
+            "POST,/api/jobs", "POST,/api/bundles", "POST,/api/maintenance/start-mode" })
+    void usersWithoutRoleHaveNoAccess(String method, String path) {
+        TestLogin.as(TestLogin.GUEST).urlEncodingEnabled(false).contentType(ContentType.JSON).request(method, path)
+                .then().statusCode(403);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = { "delete-files", "stop-jobs", "start-mode" })
+    void onlyAdministratorsHaveTheActionsForMaintenance(String action) {
+        Pattern button = Pattern.compile("<button[^>]* id=\"" + action + "\"[^>]*>");
+        Map<String, Boolean> hidden = Stream.of(TestLogin.USER, TestLogin.ADMINISTRATOR).collect(Collectors.toMap(
+                user -> user, user -> button.matcher(TestLogin.as(user).get("/").then().statusCode(200).extract()
+                        .asString()).results().findFirst().orElseThrow().group().contains(" hidden")));
+
+        assertEquals(Map.of(TestLogin.USER, true, TestLogin.ADMINISTRATOR, false), hidden);
+        for (String path : List.of("/api/maintenance/" + action, "//api/maintenance/" + action + "/",
+                "/api/maintenance/" + action + ";a=1")) {
+            TestLogin.as(TestLogin.USER).urlEncodingEnabled(false).post(path).then().statusCode(403);
+        }
+        TestLogin.as(TestLogin.USER).get("/api/maintenance").then().statusCode(200)
+                .body("maintenanceMode", equalTo(false));
     }
 }

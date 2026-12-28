@@ -4,6 +4,7 @@ import static io.restassured.RestAssured.given;
 import static net.raumzeitfalle.repackage.TestConfigs.config;
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assumptions.assumeTrue;
 
@@ -14,7 +15,9 @@ import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.function.Predicate;
+import java.util.stream.Collectors;
 
 import jakarta.inject.Inject;
 
@@ -25,7 +28,6 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.ValueSource;
 import net.raumzeitfalle.repackage.build.PackagingConfig;
-import net.raumzeitfalle.repackage.config.InstallerConfig;
 import net.raumzeitfalle.repackage.config.InstallerConfig.*;
 
 import io.quarkus.test.junit.QuarkusTest;
@@ -41,7 +43,7 @@ import tools.jackson.databind.json.JsonMapper;
 class CancelTest {
 
     private static final Path DIRECTORY = Path.of("target/test-cancel").toAbsolutePath();
-    private static final Path HANG = DIRECTORY.resolve("hang");
+    static final Path HANG = DIRECTORY.resolve("hang");
 
     public static class HangingWixl implements QuarkusTestProfile {
 
@@ -142,6 +144,63 @@ class CancelTest {
         assertEquals("CANCELLED", state(first).getString("status"));
     }
 
+    @Test
+    void maintenanceStopsAllJobsAndDeletesTheirFiles() throws Exception {
+        maintain("delete-files"); // from other tests
+        String cancelled = submit("jobs", new byte[10_000]);
+        send(cancelled, "cancel", 204);
+        await(cancelled, state -> state.getBoolean("finished"));
+        String running = submit("jobs", new byte[1]);
+        await(running, state -> state.getString("lines.text").contains("wixl hangs"));
+        String waiting = submit("bundles", new byte[1]);
+
+        JsonPath before = given().get("/api/maintenance").then().statusCode(200).extract().jsonPath();
+        assertEquals(settings.workDir().toAbsolutePath().toString(), before.getString("directory"));
+        assertEquals(List.of(1, 1), List.of(before.getInt("running"), before.getInt("waiting")));
+        // Three blocks for the upload and one for the log.
+        assertEquals(4 * 4096, before.getLong("deletable"));
+        assertTrue(before.getLong("used") > before.getLong("deletable"));
+        assertTrue(before.getLong("free") > 0);
+        assertEquals(settings.minFreeSpace().asLongValue(), before.getLong("reserve"));
+
+        // Active jobs keep their files.
+        JsonPath afterwards = maintain("delete-files");
+        assertEquals(0, afterwards.getLong("deletable"));
+        assertEquals(List.of(1, 1), List.of(afterwards.getInt("running"), afterwards.getInt("waiting")));
+        assertEquals(Set.of("job-" + running, "job-" + waiting), jobDirectories());
+        assertTrue(files(running).containsAll(List.of("main.wxs", "sources", "uploads")));
+        send(cancelled, "restart", 404);
+        given().get("/api/jobs/" + cancelled).then().statusCode(404);
+
+        assertEquals(0, maintain("stop-jobs").getInt("waiting"));
+        await(running, state -> state.getBoolean("finished"));
+        for (String id : List.of(running, waiting)) {
+            assertEquals("CANCELLED", state(id).getString("status"));
+            assertEquals(List.of("build.log", "uploads"), files(id));
+        }
+        assertFalse(state(waiting).getString("lines.text").contains("Packaging"), "it must not start in between");
+
+        JsonPath empty = maintain("delete-files");
+        assertEquals(List.of(0, 0, 0, 0), List.of(empty.getInt("used"), empty.getInt("deletable"),
+                empty.getInt("running"), empty.getInt("waiting")));
+        assertEquals(Set.of(), jobDirectories());
+
+        Files.delete(HANG);
+        String next = submit("jobs", new byte[1]);
+        assertEquals("SUCCEEDED", await(next, state -> state.getBoolean("finished")).getString("status"));
+    }
+
+    private static JsonPath maintain(String action) {
+        return TestLogin.as(TestLogin.ADMINISTRATOR).post("/api/maintenance/" + action).then().statusCode(200).extract().jsonPath();
+    }
+
+    private Set<String> jobDirectories() throws IOException {
+        try (var files = Files.list(settings.workDir())) {
+            return files.map(file -> file.getFileName().toString()).filter(name -> name.startsWith("job-"))
+                    .collect(Collectors.toSet());
+        }
+    }
+
     @ParameterizedTest
     @ValueSource(strings = { "cancel", "restart" })
     void unknownJobs(String action) {
@@ -149,22 +208,30 @@ class CancelTest {
     }
 
     private String submit(String path, byte[] file) {
-        InstallerConfig config = TestConfigs.with(config(Scope.PER_USER, List.of(), List.of(),
-                List.of(new ExtraItem("bin/app.exe", false, file.length, new Upload("app", "app.exe"))), null, null),
-                new Packaging(null, null, false, true));
-        return given().multiPart("config", "config.json", json.writeValueAsBytes(config), "application/json")
+        return submit(json, path, file);
+    }
+
+    static String submit(JsonMapper json, String path, byte[] file) {
+        return given().multiPart("config", "config.json", configWithFile(json, file.length), "application/json")
                 .multiPart("app", "app.exe", file).post("/api/" + path).then().statusCode(200).extract().path("id");
     }
 
-    private static void send(String id, String action, int status) {
+    /** With one file in the field "app". */
+    static byte[] configWithFile(JsonMapper json, int size) {
+        return json.writeValueAsBytes(TestConfigs.with(config(Scope.PER_USER, List.of(), List.of(),
+                List.of(new ExtraItem("bin/app.exe", false, size, new Upload("app", "app.exe"))), null, null),
+                new Packaging(null, null, false, true)));
+    }
+
+    static void send(String id, String action, int status) {
         given().post("/api/jobs/" + id + "/" + action).then().statusCode(status);
     }
 
-    private static JsonPath state(String id) {
+    static JsonPath state(String id) {
         return given().get("/api/jobs/" + id).then().statusCode(200).extract().jsonPath();
     }
 
-    private static JsonPath await(String id, Predicate<JsonPath> condition) throws InterruptedException {
+    static JsonPath await(String id, Predicate<JsonPath> condition) throws InterruptedException {
         for (int i = 0; i < 400; i++) {
             JsonPath state = state(id);
             if (condition.test(state)) {

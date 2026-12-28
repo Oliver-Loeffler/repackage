@@ -67,11 +67,11 @@ Older versions of Rocky Linux have these limits:
 
 The default user is `admin` with the password `welcome`. Change it before others can reach the application.
 
-Users, passwords and groups are in `src/main/resources/application.properties`:
+Users, passwords and roles are in `src/main/resources/application.properties`:
 
 ```properties
 quarkus.security.users.embedded.users.eva=0d5c…
-quarkus.security.users.embedded.roles.eva=packagers,admins
+quarkus.security.users.embedded.roles.eva=users
 ```
 
 The file contains a hash instead of the password. This asks for a password and prints the line for the user `eva`:
@@ -85,12 +85,12 @@ into a file `config/application.properties` in the directory where Repackage is 
 added to the others, and replace those with the same name. Use long passwords: the hash is fast to calculate, and the
 number of attempts to log in is not limited.
 
-Every user may do everything, the groups have no effect. These settings only accept the members of one:
+Everyone needs one of these roles, otherwise the server rejects all requests after the login with the status 403:
 
-```properties
-quarkus.http.auth.policy.members.roles-allowed=packagers
-quarkus.http.auth.permission.application.policy=members
-```
+| Role     | Permissions                                                                                         |
+|----------|-----------------------------------------------------------------------------------------------------|
+| `users`  | Everything except for the actions on the tab *Maintenance*. The tab shows them the current state only. |
+| `admins` | Everything, also *Delete temporary files*, *Stop all jobs* and *Start maintenance mode*              |
 
 A session ends after eight hours without a request (`quarkus.http.auth.form.timeout`), when the browser is closed, and when
 Repackage is restarted. If other computers need access, run it behind a proxy with HTTPS.
@@ -211,7 +211,19 @@ Uploads and jobs are stored in `repackage.work-dir`, by default `/var/tmp/repack
   log is deleted.
 - The start deletes everything that is left from a previous run, for example after a crash or power failure. It does not
   do that while another instance uses the same directory; each one holds a lock on the file `lock` there.
+- The tab *Maintenance* shows the free and used space. *Delete temporary files* deletes all jobs that have ended, including
+  results that were not downloaded yet and the uploads of cancelled jobs. *Stop all jobs* cancels those that are waiting or
+  running. Both affect the jobs of all users, so only [administrators](#users) can do that.
 - New jobs are rejected if they would leave less than `repackage.min-free-space` (2 GB) on the disk.
+
+## Maintenance mode
+
+The maintenance mode prepares a restart of the application, for example for an update. Only administrators can start it, on
+the tab *Maintenance*. From then on, new installers and bundles are rejected for all users, also those whose files are
+still being uploaded, and cancelled jobs cannot be restarted. Jobs that are waiting or running continue, unless *Stop all jobs* cancels
+them. Results can still be downloaded, and configurations can be saved.
+
+Only a restart of the application ends this mode. It deletes all jobs and their results.
 
 ## Good to know
 

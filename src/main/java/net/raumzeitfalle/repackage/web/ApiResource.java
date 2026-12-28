@@ -26,9 +26,11 @@ import jakarta.ws.rs.core.Response;
 
 import org.jboss.resteasy.reactive.RestForm;
 import org.jboss.resteasy.reactive.multipart.FileUpload;
+import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
 import net.raumzeitfalle.repackage.build.Job;
 import net.raumzeitfalle.repackage.build.Job.Artifact;
 import net.raumzeitfalle.repackage.build.JobLog;
+import net.raumzeitfalle.repackage.build.MaintenanceModeException;
 import net.raumzeitfalle.repackage.build.PackagingService;
 import net.raumzeitfalle.repackage.config.FileNames;
 import net.raumzeitfalle.repackage.config.InstallerConfig;
@@ -45,7 +47,7 @@ public class ApiResource {
     /** The part of the multipart request with the configuration as JSON. All other parts are files it refers to. */
     private static final String CONFIG_KEY = "config";
 
-    public record Problems(List<Problem> problems) {
+    public record Problems(List<Problem> problems, boolean maintenanceMode) {
     }
 
     public record JobCreated(String id) {
@@ -78,7 +80,11 @@ public class ApiResource {
         List<Problem> problems = new ArrayList<>(
                 packaging.validate(goal, config, payload, !config.zip().entries().isEmpty()));
         packaging.spaceProblem(payload, uploadSize).ifPresent(text -> problems.add(new Problem("server", text)));
-        return new Problems(problems);
+        boolean maintenanceMode = packaging.maintenanceMode();
+        if (maintenanceMode) {
+            problems.add(new Problem("server", MaintenanceModeException.MESSAGE));
+        }
+        return new Problems(problems, maintenanceMode);
     }
 
     /** The file for "Save configuration". This is possible at any time, so it accepts an incomplete configuration. */
@@ -145,6 +151,12 @@ public class ApiResource {
         if (!packaging.restart(job(id))) {
             throw new ClientErrorException(Response.Status.CONFLICT);
         }
+    }
+
+    @ServerExceptionMapper
+    Response maintenanceMode(MaintenanceModeException e) {
+        return Response.status(Response.Status.SERVICE_UNAVAILABLE).type(MediaType.TEXT_PLAIN).entity(e.getMessage())
+                .build();
     }
 
     @GET
