@@ -26,7 +26,7 @@ import tools.jackson.databind.json.JsonMapper;
 @ApplicationScoped
 class BundleWriter {
 
-    private static final String OUTPUT = "setup.msi";
+    private static final String DEFAULT_OUTPUT = "setup.msi";
     private static final String SCRIPT = "build.sh";
     private static final String TOOLS_SCRIPT = "build-msitools.sh";
 
@@ -44,14 +44,16 @@ class BundleWriter {
     /** Expects that the directory with the sources is complete. */
     void write(Job job, InstallerConfig config, FileLayout layout, List<String> options, Map<String, Path> uploads)
             throws IOException, InterruptedException {
+        String output = config.fileName().isEmpty() ? DEFAULT_OUTPUT : job.baseName() + ".msi";
         boolean severalCabinets = layout.cabinetCount() > 1 || !layout.embedded();
-        List<String> commands = BuildCommands.create("wixl", "msibuild", config, options, OUTPUT).stream()
+        List<String> commands = BuildCommands.create("wixl", "msibuild", config, options, output).stream()
                 .map(BuildCommands::toShell).toList();
-        Files.writeString(job.sources().resolve(SCRIPT), script.data("commands", commands, "output", OUTPUT).render());
+        Files.writeString(job.sources().resolve(SCRIPT), script.data("commands", commands, "output", output)
+                .data("message", BuildCommands.toShell(List.of("echo", "Created " + output))).render());
         String configFile = FileNames.configuration(config);
         Files.write(job.sources().resolve(configFile), json.writerWithDefaultPrettyPrinter().writeValueAsBytes(config));
         Files.writeString(job.sources().resolve("README.txt"), readme
-                .data("config", config, "commands", commands, "output", OUTPUT, "configFile", configFile)
+                .data("config", config, "commands", commands, "output", output, "configFile", configFile)
                 .data("directoryChoice", config.dialogs().choosesDirectory())
                 .data("severalCabinets", severalCabinets).data("separate", !layout.embedded())
                 .data("copies", layout.hasCopies())

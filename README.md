@@ -103,6 +103,9 @@ Repackage is restarted. If other computers need access, run it behind a proxy wi
 3. `WixGenerator` fills the Qute template `templates/wix/main.xml`.
 4. `PackagingService` runs `wixl` in the background, repairs and verifies the result. The tab *Build* shows the output.
 
+The MSI is called `<name>-<version>-<architecture>.msi`, for example `My-App-1.2.3-x64.msi`. If *File name* is set, that
+name is used exactly as it was entered, also for the bundle, the log, and the ZIP file with separate cabinets.
+
 *Save configuration* downloads all settings as `<name>-<version>.repackage.json`, and *Open configuration* reads such a
 file. The selected files are not part of it and have to be selected again. Characters that are not safe in file names
 are replaced, for example `My App` 1.2.3 is saved as `My-App-1.2.3.repackage.json`.

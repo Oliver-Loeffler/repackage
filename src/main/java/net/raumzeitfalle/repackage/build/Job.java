@@ -114,9 +114,9 @@ public final class Job {
         return directory.resolve("build.log");
     }
 
-    /** Name, version and architecture in a form that is safe for file names. */
+    /** The name of the results without an extension. */
     String baseName() {
-        return FileNames.base(config.name(), config.version(), config.arch().name().toLowerCase());
+        return FileNames.installer(config);
     }
 
     /** The installer or bundle is only offered if the job succeeded, the other files as soon as they exist. */

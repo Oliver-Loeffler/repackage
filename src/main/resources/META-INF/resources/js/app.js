@@ -4,7 +4,7 @@ import { isLoggedIn, SESSION_ENDED } from './session.js';
 
 const $ = id => document.getElementById(id);
 
-const TEXT_FIELDS = ['name', 'version', 'manufacturer', 'upgradeCode', 'subdirectory', 'startMenuFolder', 'arch', 'userLocation'];
+const TEXT_FIELDS = ['name', 'version', 'manufacturer', 'upgradeCode', 'subdirectory', 'startMenuFolder', 'fileName', 'arch', 'userLocation'];
 const PROGRAMS = /\.(exe|bat|cmd|com|msc|ps1|jar|vbs)$/i;
 const DOCUMENTS = /\.(chm|pdf|html?|txt|md|rtf|docx?)$/i;
 
@@ -439,6 +439,7 @@ function collect() {
 
 function apply(config) {
   TEXT_FIELDS.forEach(id => { if (config[id] != null) $(id).value = config[id]; });
+  $('fileName').value = config.fileName ?? ''; // older configurations do not have it
   document.querySelector(`input[name=scope][value=${config.scope === 'PER_MACHINE' ? 'PER_MACHINE' : 'PER_USER'}]`).checked = true;
   const missing = upload => upload ? { file: null, fileName: upload.fileName } : null;
   state.zip = { file: null, fileName: config.zip.fileName, entries: config.zip.entries };
@@ -621,8 +622,8 @@ document.addEventListener('input', event => {
 
 const FIELD_NAMES = {
   name: 'Name', version: 'Version', manufacturer: 'Manufacturer', upgradeCode: 'Installer UUID', scope: 'Install for',
-  arch: 'Architecture', userLocation: 'Location', subdirectory: 'Subfolder', startMenuFolder: 'Start menu folder', iconPath: 'Icon', zip: 'ZIP file',
-  server: 'Server', 'packaging.stripDebug': 'Debug symbols', 'packaging.cabinets': 'Cabinets',
+  arch: 'Architecture', userLocation: 'Location', subdirectory: 'Subfolder', startMenuFolder: 'Start menu folder',
+  fileName: 'File name', iconPath: 'Icon', zip: 'ZIP file', server: 'Server', 'packaging.stripDebug': 'Debug symbols', 'packaging.cabinets': 'Cabinets',
 };
 const LIST_NAMES = { shortcuts: 'Start menu entry', environment: 'Environment variable', extras: 'Additional file', dialogs: 'Dialogs' };
 

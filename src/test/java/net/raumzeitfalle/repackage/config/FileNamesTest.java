@@ -5,6 +5,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import java.nio.charset.StandardCharsets;
 
+import net.raumzeitfalle.repackage.TestConfigs;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
@@ -35,6 +36,21 @@ class FileNamesTest {
         assertEquals(expected + ".repackage.json", FileNames.configuration(config(name, version)));
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "''              | My-App-1.2.3-x64",
+            ".msi            | My-App-1.2.3-x64",
+            "My App          | My App",
+            "' Setup.MSI '   | Setup",
+            "Setup 1.0.msi.x | Setup 1.0.msi.x",
+            "u\u0308          | \u00FC" })
+    void userCanChooseTheNameOfTheInstaller(String fileName, String expected) {
+        InstallerConfig config = TestConfigs.withFileName(config("My App", "1.2.3"), fileName);
+
+        assertEquals(expected, FileNames.installer(config));
+        assertEquals("My-App-1.2.3.repackage.json", FileNames.configuration(config));
+    }
+
     @Test
     void replacesInvisibleCharacters() {
         assertEquals("a-b-c-d-1.0", FileNames.base("a\u0000b\u202Ec\r\nd\uD83D", "1.0"));
@@ -56,6 +72,6 @@ class FileNamesTest {
 
     private static InstallerConfig config(String name, String version) {
         return new InstallerConfig(name, null, version, null, null, null, null, null, null, null, null, null, null,
-                null, null, null, null);
+                null, null, null, null, null);
     }
 }

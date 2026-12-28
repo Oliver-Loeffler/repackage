@@ -33,7 +33,7 @@ class ConfigValidatorTest {
     @Test
     void packagesAre64BitByDefault() {
         assertEquals(Arch.X64, new InstallerConfig(null, null, null, null, Scope.PER_USER, null, null, null, null, null,
-                null, null, null, null, null, null, null).arch());
+                null, null, null, null, null, null, null, null).arch());
     }
 
     @Test
@@ -41,7 +41,7 @@ class ConfigValidatorTest {
         assertEquals(
                 List.of("name", "manufacturer", "version", "upgradeCode", "scope", "zip"),
                 fields(new InstallerConfig(null, null, null, null, null, null, null, null, null, null, null, null, null,
-                        null, null, null, null)));
+                        null, null, null, null, null)));
         assertEquals(
                 List.of("shortcuts[0].target", "shortcuts[1].name", "shortcuts[1].target", "environment[0].name",
                         "environment[0].value"),
@@ -57,10 +57,25 @@ class ConfigValidatorTest {
             "1.0-SNAPSHOT,false" })
     void checksVersion(String version, boolean valid) {
         InstallerConfig config = new InstallerConfig("App", "Acme", version, TestConfigs.UPGRADE_CODE,
-                Scope.PER_MACHINE, Arch.X86, UserLocation.LOCAL, "", "", "", null, null, null, null, null, null,
+                Scope.PER_MACHINE, Arch.X86, UserLocation.LOCAL, "", "", "", "", null, null, null, null, null, null,
                 zip(false, "a.txt"));
 
         assertEquals(valid ? List.of() : List.of("version"), fields(config));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "'',true", "My App $1 (ü),true", "MyApp-1.0,true", ".NET Tool,true", "a/b,false", "a\\b,false",
+            "a:b,false", "..,false", "a..b,false", "App.,false", "aux,false", "-o,false", "'a\nb',false" })
+    void checksFileName(String fileName, boolean valid) {
+        assertEquals(valid ? List.of() : List.of("fileName"),
+                fields(TestConfigs.withFileName(TestConfigs.withZip(false, "a.txt"), fileName)));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "a,150,true", "a,151,false", "ü,75,true", "ü,76,false" })
+    void limitsTheLengthOfTheFileName(String letter, int count, boolean valid) {
+        assertEquals(valid ? List.of() : List.of("fileName"),
+                fields(TestConfigs.withFileName(TestConfigs.withZip(false, "a.txt"), letter.repeat(count))));
     }
 
     @ParameterizedTest

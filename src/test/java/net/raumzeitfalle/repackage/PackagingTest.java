@@ -174,7 +174,7 @@ class PackagingTest {
     void buildsX86InstallerIfDesired(Scope scope, String folder) throws Exception {
         assumeWixl();
         InstallerConfig config = new InstallerConfig("My App", "Acme", "1.2.3", TestConfigs.UPGRADE_CODE, scope,
-                Arch.X86, UserLocation.LOCAL, "", "", "", null, null, null, null, null, null, null);
+                Arch.X86, UserLocation.LOCAL, "", "", "", "", null, null, null, null, null, null, null);
 
         JsonPath job = build(config, Map.of("zip", zip(Map.of("a.txt", "a"))), true);
 
@@ -251,6 +251,31 @@ class PackagingTest {
         assertTrue(Files.readString(bundle.resolve("README.txt")).contains("No ZIP file was selected"));
         run("sh", bundle.resolve("build.sh").toString());
         assertTrue(Files.exists(bundle.resolve("setup.msi")));
+    }
+
+    @Test
+    void usesTheFileNameOfTheUser() throws Exception {
+        assumeWixl();
+        InstallerConfig config = TestConfigs.withFileName(config(Scope.PER_USER, List.of(),
+                List.of(new EnvironmentVariable("APP_HOME", "x", EnvironmentMode.SET)), List.of(), null, null),
+                "Möbel $HOME `x`.msi");
+        String name = "Möbel $HOME `x`";
+        Map<String, byte[]> files = Map.of("zip", zip(Map.of("a.txt", "a")));
+
+        JsonPath installer = build(config, files, false);
+        JsonPath bundle = run("/api/bundles", config, files, false);
+
+        assertEquals(List.of(name + ".msi", name + ".log", "main.wxs"), installer.getList("artifacts.downloadName"));
+        given().get("/api/jobs/" + installer.getString("id") + "/files/setup.msi").then().statusCode(200)
+                .header("Content-Disposition", endsWith("filename*=UTF-8''M%C3%B6bel%20%24HOME%20%60x%60.msi"));
+        assertEquals(name + "-bundle.zip", bundle.getString("artifacts[0].downloadName"));
+        run("unzip", "-q", download(bundle, "bundle.zip").toString(), "-d", directory.toString());
+        Path sources = directory.resolve(name);
+        assertTrue(run("sh", sources.resolve("build.sh").toString()).endsWith("Created " + name + ".msi\n"));
+        assertEquals("=-APP_HOME", table(sources.resolve(name + ".msi"), "Environment").getFirst()[1]);
+        assertTrue(Files.readString(sources.resolve("README.txt")).contains("The result is " + name + ".msi."));
+        assertEquals(name, json.readValue(sources.resolve("My-App-1.2.3.repackage.json").toFile(),
+                InstallerConfig.class).fileName());
     }
 
     @Test
@@ -549,7 +574,7 @@ class PackagingTest {
             throws Exception {
         InstallerConfig complete = new InstallerConfig(config.name(), config.manufacturer(), config.version(),
                 config.upgradeCode(), config.scope(), config.arch(), config.userLocation(), config.subdirectory(),
-                config.startMenuFolder(), config.iconPath(), config.iconUpload(), config.shortcuts(),
+                config.startMenuFolder(), config.fileName(), config.iconPath(), config.iconUpload(), config.shortcuts(),
                 config.environment(), config.extras(), config.dialogs(), config.packaging(),
                 new Zip("app.zip", stripRoot, List.of()));
         var request = given().multiPart("config", "config.json", json.writeValueAsBytes(complete), "application/json");

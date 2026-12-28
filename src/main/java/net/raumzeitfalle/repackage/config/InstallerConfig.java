@@ -9,6 +9,8 @@ import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
  * Everything the user enters in the front end. A saved configuration is this structure as JSON, see
  * {@link FileNames#configuration} for its name. The icon in it is the one of the application, which Windows shows in the
  * list of the installed ones.
+ *
+ * @param fileName the name for the MSI without its extension; if it is empty, {@link FileNames#installer} creates one
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record InstallerConfig(
@@ -21,6 +23,7 @@ public record InstallerConfig(
         UserLocation userLocation,
         String subdirectory,
         String startMenuFolder,
+        String fileName,
         String iconPath,
         Upload iconUpload,
         List<Shortcut> shortcuts,
@@ -38,6 +41,7 @@ public record InstallerConfig(
         arch = arch == null ? Arch.X64 : arch;
         subdirectory = trim(subdirectory);
         startMenuFolder = trim(startMenuFolder);
+        fileName = trim(trim(fileName).replaceFirst("(?i)\\.msi$", ""));
         iconPath = trim(iconPath);
         shortcuts = copy(shortcuts);
         environment = copy(environment);
@@ -188,7 +192,7 @@ public record InstallerConfig(
 
     public InstallerConfig withZipEntries(List<ZipItem> entries) {
         return new InstallerConfig(name, manufacturer, version, upgradeCode, scope, arch, userLocation, subdirectory,
-                startMenuFolder, iconPath, iconUpload, shortcuts, environment, extras, dialogs, packaging,
+                startMenuFolder, fileName, iconPath, iconUpload, shortcuts, environment, extras, dialogs, packaging,
                 new Zip(zip.fileName(), zip.stripRoot(), entries));
     }
 

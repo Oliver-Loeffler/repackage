@@ -45,20 +45,23 @@ class UpstreamWixlTest extends PackagingTest {
         assumeTrue(Files.isExecutable(Path.of(HOME, "bin/wixl")), "scripts/build-msitools.sh was not run");
     }
 
-    @Test
-    void separateCabinetsAreDownloadedTogether() throws Exception {
+    @ParameterizedTest
+    @CsvSource({ "'',My-App-1.2.3-x64", "Möbel & Co,Möbel & Co" })
+    void separateCabinetsAreDownloadedTogether(String fileName, String expected) throws Exception {
         InstallerConfig config = TestConfigs.with(config(Scope.PER_USER, List.of(),
                 List.of(new EnvironmentVariable("APP_HOME", "x", EnvironmentMode.SET)), List.of(), null, null),
                 new Packaging(null, Cabinets.SEPARATE, false, false));
 
-        JsonPath job = build(config, Map.of("zip", zip(Map.of("a.txt", "a", "b/ü.txt", "b"))), false);
+        JsonPath job = build(TestConfigs.withFileName(config, fileName),
+                Map.of("zip", zip(Map.of("a.txt", "a", "b/ü.txt", "b"))), false);
 
         assertEquals("SUCCEEDED", job.getString("status"), () -> job.getString("lines.text"));
         assertEquals(List.of("installer.zip", "build.log", "main.wxs"), job.getList("artifacts.file"));
+        assertEquals(expected + "-installer.zip", job.getString("artifacts[0].downloadName"));
         run("unzip", "-q", download(job, "installer.zip").toString(), "-d", directory.toString());
-        Path installer = directory.resolve("My-App-1.2.3-x64");
-        assertEquals("cab1.cab", table(installer.resolve("My-App-1.2.3-x64.msi"), "Media").getFirst()[3]);
-        assertEquals("=-APP_HOME", table(installer.resolve("My-App-1.2.3-x64.msi"), "Environment").getFirst()[1]);
+        Path installer = directory.resolve(expected);
+        assertEquals("cab1.cab", table(installer.resolve(expected + ".msi"), "Media").getFirst()[3]);
+        assertEquals("=-APP_HOME", table(installer.resolve(expected + ".msi"), "Environment").getFirst()[1]);
         assertEquals(2, cabinetFiles(installer.resolve("cab1.cab")));
     }
 

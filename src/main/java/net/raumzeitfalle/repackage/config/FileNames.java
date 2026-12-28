@@ -3,10 +3,12 @@ package net.raumzeitfalle.repackage.config;
 import java.nio.charset.StandardCharsets;
 import java.text.Normalizer;
 import java.util.List;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.stream.Collectors;
 import java.util.stream.Stream;
 
-/** Names for files that the user downloads. They are valid on Windows, Linux and macOS, whatever the user entered. */
+/** Names for files that the user downloads. They are valid on Windows, Linux and macOS. */
 public final class FileNames {
 
     private static final String CONFIGURATION_EXTENSION = ".repackage.json";
@@ -16,7 +18,7 @@ public final class FileNames {
      * Linux allows 255 bytes for the whole name. The rest is for the other parts, the extension, and for a number that
      * browsers add if the file already exists.
      */
-    private static final int NAME_BYTES = 150;
+    static final int NAME_BYTES = 150;
     private static final int PART_BYTES = 40;
 
     private FileNames() {
@@ -25,6 +27,30 @@ public final class FileNames {
     /** The name for a saved configuration, for example {@code My-App-1.2.3.repackage.json}. */
     public static String configuration(InstallerConfig config) {
         return base(config.name(), config.version()) + CONFIGURATION_EXTENSION;
+    }
+
+    /**
+     * The name for the results of a build, without an extension: the one that the user entered, or a combination like
+     * {@code My-App-1.2.3-x64}.
+     */
+    public static String installer(InstallerConfig config) {
+        return config.fileName().isEmpty()
+                ? base(config.name(), config.version(), config.arch().name().toLowerCase(Locale.ROOT))
+                : Normalizer.normalize(config.fileName(), Normalizer.Form.NFC);
+    }
+
+    /** Describes what is wrong with a name that the user entered. Such a name is not changed, so it has to be valid. */
+    static Optional<String> problem(String name) {
+        if (name.contains("..")) {
+            return Optional.of("must not contain \"..\"");
+        }
+        if (name.startsWith("-")) {
+            return Optional.of("must not start with a dash, because wixl would take it for an option");
+        }
+        if (name.getBytes(StandardCharsets.UTF_8).length > NAME_BYTES) {
+            return Optional.of("must not be longer than " + NAME_BYTES + " bytes, letters like ü need several of them");
+        }
+        return WindowsPath.problemWithName(name);
     }
 
     /**

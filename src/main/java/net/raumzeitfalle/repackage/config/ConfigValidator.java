@@ -80,6 +80,9 @@ public final class ConfigValidator {
         if (!config.startMenuFolder().isEmpty()) {
             addIfPresent("startMenuFolder", WindowsPath.problemWithPath(config.startMenuFolder()));
         }
+        if (!config.fileName().isEmpty() && checkText("fileName", config.fileName(), FileNames.NAME_BYTES)) {
+            addIfPresent("fileName", FileNames.problem(config.fileName()));
+        }
         checkIcon("iconPath", config);
     }
 
