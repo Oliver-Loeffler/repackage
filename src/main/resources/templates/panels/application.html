@@ -1,5 +1,8 @@
 <section class="card panel" id="panel-application" aria-labelledby="application-title">
-  <div class="card-header"><h2 id="application-title" class="h6 mb-0">Application</h2></div>
+  <div class="card-header">
+    <h2 id="application-title" class="h6 mb-0">Application</h2>
+    <button type="button" id="new-installer" class="btn btn-outline-secondary btn-sm ms-auto" title="Start from scratch: removes all selected files and sets everything to its default">New</button>
+  </div>
   <div class="card-body">
     <div class="row gx-2 mb-2">
       <label for="name" class="col-3 col-form-label col-form-label-sm">Name</label>
@@ -40,7 +43,7 @@
       <div class="col">
         <div class="input-group input-group-sm">
           <input id="upgradeCode" data-field="upgradeCode" class="form-control font-monospace" value="{upgradeCode}" spellcheck="false" required>
-          <button type="button" id="new-uuid" class="btn btn-outline-secondary">New</button>
+          <button type="button" id="new-uuid" class="btn btn-outline-secondary">Change</button>
         </div>
         <small class="form-text text-body-secondary">Keep the UUID (upgrade code) for all versions of the application, so that a new version replaces the old one.</small>
       </div>

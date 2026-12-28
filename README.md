@@ -114,6 +114,9 @@ files, the ZIP file also contains it. It only covers the MSI, not the cabinets.
 file. The selected files are not part of it and have to be selected again. Characters that are not safe in file names
 are replaced, for example `My App` 1.2.3 is saved as `My-App-1.2.3.repackage.json`.
 
+*New* in the panel *Application* starts from scratch: it removes all selected files, sets all settings to their defaults and
+creates a new installer UUID. Jobs that were already submitted continue, and their results stay on the tab *Build*.
+
 *Save bundle* runs in the background, too. The result is a ZIP with the `main.wxs`, the configuration, all files
 that are selected at that time and a `README.txt` with the commands that build the MSI from it (or run `sh build.sh`).
 The browser downloads it as soon as it is complete. It also works if no ZIP file is selected. The bundle contains no MSI and

@@ -15,7 +15,7 @@ const DOCUMENTS = /\.(chm|pdf|html?|txt|md|rtf|docx?)$/i;
  * The parts of the configuration that are not plain input fields. Selected files are File objects in here; a "fileName"
  * without a "file" comes from an opened configuration, and the user has to select that file again.
  */
-const state = {
+const emptyState = () => ({
   application: { iconPath: '', icon: null },
   zip: { file: null, fileName: '', entries: [] },
   shortcuts: [],
@@ -24,7 +24,11 @@ const state = {
   banner: null,
   background: null,
   licenseFile: null,
-};
+});
+const state = emptyState();
+
+/** The plain input fields. The others do not exist yet, they are created from the state. */
+const FIELDS = [...document.querySelectorAll('#zip-file, #strip-root, #view-setup :is(input, select), #view-dialogs :is(input, textarea)')];
 
 /* Paths */
 
@@ -95,8 +99,13 @@ $('zip-file').addEventListener('change', async event => {
   if (!file) {
     return;
   }
+  // It takes a moment to read a large file, and the user can select another one or start from scratch meanwhile.
+  const outdated = () => event.target.files[0] !== file;
   try {
     const entries = await readZip(file);
+    if (outdated()) {
+      return;
+    }
     // Keep the choice of an opened configuration, otherwise leave out a folder that is around everything.
     const reopened = !state.zip.file && state.zip.fileName;
     state.zip = { file, fileName: file.name, entries };
@@ -105,7 +114,10 @@ $('zip-file').addEventListener('change', async event => {
     }
     message('');
   } catch (e) {
-    state.zip = { file: null, fileName: '', entries: [] };
+    if (outdated()) {
+      return;
+    }
+    state.zip = emptyState().zip;
     event.target.value = '';
     message(`${file.name}: ${e.message}`, true);
   }
@@ -455,6 +467,45 @@ function apply(config) {
   render();
 }
 
+/** The property with the value of a field, and its default from the HTML of the page. */
+function defaultOf(field) {
+  if (['checkbox', 'radio'].includes(field.type)) {
+    return ['checked', field.defaultChecked];
+  }
+  if (field.matches('select')) {
+    return ['selectedIndex', Math.max(0, [...field.options].findIndex(option => option.defaultSelected))];
+  }
+  return ['value', field.defaultValue];
+}
+
+/** Whether the user has entered or selected anything. The UUID does not count, because there always is one. */
+function hasChanges() {
+  return JSON.stringify(state) !== JSON.stringify(emptyState())
+    || FIELDS.filter(field => field.id !== 'upgradeCode').some(field => {
+      const [property, value] = defaultOf(field);
+      return field[property] !== value;
+    });
+}
+
+$('new-installer').addEventListener('click', () => {
+  if (hasChanges() && !confirm('Start from scratch?\n\nAll settings are set to their defaults, and all selected files are '
+    + 'removed. Save the configuration before if you still need it.')) {
+    return;
+  }
+  FIELDS.forEach(field => {
+    const [property, value] = defaultOf(field);
+    field[property] = value;
+  });
+  // With the same one, the new installer would replace the application of the previous one.
+  $('upgradeCode').value = randomUuid();
+  Object.assign(state, emptyState());
+  render();
+  folderNote('');
+  clearProblems();
+  message('Started from scratch');
+  $('name').focus();
+});
+
 /** Names of files that were selected when the configuration was saved, but not since it was opened. */
 function missingFiles() {
   const problems = [];
@@ -552,14 +603,16 @@ async function submit(goal) {
   message('');
   $('submit').disabled = $('save-bundle').disabled = true;
   try {
+    // Everything has to be collected before the first request, because the user can change it during that.
     const { config, uploads } = collect();
-    if (!state.zip.file) {
+    const zip = state.zip.file;
+    const missing = missingFiles().filter(problem => !zipOptional || problem.field !== 'zip');
+    if (!zip) {
       config.zip = { ...config.zip, entries: [] };
     }
-    const size = [state.zip.file, ...uploads.values()].reduce((sum, file) => sum + (file?.size ?? 0), 0);
+    const size = [zip, ...uploads.values()].reduce((sum, file) => sum + (file?.size ?? 0), 0);
     const { problems, maintenanceMode } = await (await post(`/api/validate?goal=${goal}&uploadSize=${size}`, config)).json();
     showMaintenanceMode(maintenanceMode);
-    const missing = missingFiles().filter(problem => !zipOptional || problem.field !== 'zip');
     const all = [...missing, ...problems];
     if (all.length > 0) {
       showProblems(all);
@@ -569,8 +622,8 @@ async function submit(goal) {
     // The server reads the entries from the ZIP itself.
     const json = JSON.stringify({ ...config, zip: { ...config.zip, entries: [] } });
     form.append('config', new Blob([json], { type: 'application/json' }), 'config.json');
-    if (state.zip.file) {
-      form.append('zip', state.zip.file);
+    if (zip) {
+      form.append('zip', zip);
     }
     uploads.forEach((file, key) => { if (file) form.append(key, file); });
     selectTab('build');
@@ -687,10 +740,10 @@ tabs.forEach((tab, i) => {
 function render() {
   renderLocation();
   renderApplicationIcon();
+  renderExtras(); // before the ZIP file, which updates the rows of this table
   renderZip();
   renderVariables();
   renderShortcuts();
-  renderExtras();
   renderDialogs();
 }
 
