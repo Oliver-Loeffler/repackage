@@ -56,6 +56,20 @@ public class WixGenerator {
 
     /** Between PublishProduct (6400) and InstallFinalize (6600), when the files and all settings are in place. */
     private static final int FIRST_EXECUTION = 6500;
+    /**
+     * Runs the command line behind it in the minimized console window of PowerShell and returns its exit code. That command
+     * line is a comment for PowerShell. The script takes it from the command line of its own process, so no character in it
+     * has a special meaning.
+     */
+    private static final String MINIMIZED = "WindowsPowerShell\\v1.0\\powershell.exe\" -WindowStyle Minimized -NoProfile"
+            + " -Command \""
+            + FormattedText.literal("$ErrorActionPreference='Stop';$q=[char]34;"
+                    // Newer versions of .NET leave out quotes that are not necessary.
+                    + "$c=([Environment]::CommandLine -split ('#'+$q+' '),2)[1];"
+                    + "$s=' ';if($c[0] -eq $q){$s=$q;$c=$c.Substring(1)};$f,$a=$c -split $s,2;$a=([string]$a).TrimStart();"
+                    + "$i=New-Object Diagnostics.ProcessStartInfo $f,$a;$i.UseShellExecute=$false;"
+                    + "$p=[Diagnostics.Process]::Start($i);$p.WaitForExit();exit $p.ExitCode #")
+            + "\" ";
 
     private static final String INSTALL_DIRECTORY = "INSTALLDIR";
     private static final String MENU_DIRECTORY = "MENUDIR";
@@ -310,6 +324,10 @@ public class WixGenerator {
                 String program = WindowsPath.normalize(execution.program()).replace('/', '\\');
                 String command = "\"[INSTALLDIR]" + FormattedText.escape(program) + "\" "
                         + FormattedText.escape(execution.arguments());
+                if (execution.minimized()) {
+                    String system = config.arch() == InstallerConfig.Arch.X64 ? "[System64Folder]" : "[SystemFolder]";
+                    command = "\"" + system + MINIMIZED + command;
+                }
                 executions.add(new Execution(executionId(i), FIRST_EXECUTION + i, text(command.strip()),
                         execution.onFailure() == FailureMode.CONTINUE ? "ignore" : "check",
                         // The new version is not installed yet during an upgrade. REINSTALL is only set for repairs.

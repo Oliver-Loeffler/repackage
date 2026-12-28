@@ -6,7 +6,7 @@
   <div class="card-body">
     <div class="table-responsive">
       <table id="executions" class="table table-sm table-borderless" hidden>
-        <thead class="text-body-secondary"><tr><th class="w-name">Program</th><th>Arguments</th><th class="w-failure">If it fails</th><th class="w-repair">Also for repairs</th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <thead class="text-body-secondary"><tr><th class="w-name">Program</th><th>Arguments</th><th class="w-failure">If it fails</th><th class="w-repair">Also for repairs</th><th class="w-minimized">Minimized</th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
         <tbody></tbody>
       </table>
     </div>
@@ -20,14 +20,18 @@
         Select <em>Also for repairs</em> only for programs that may run again, and that do not overwrite data of the user then.
       </p>
       <p class="mb-2">
+        Console programs open a window as long as they run. <em>Minimized</em> (experimental) only shows it for a moment and
+        then in the taskbar. That needs Windows PowerShell on the computer. It does not change the windows of other programs.
+      </p>
+      <p class="mb-2">
         The working directory is the installation folder, so relative paths in the arguments start there. For example, the
         program <code>python.exe</code> with the arguments
         <code>-m pip install --force-reinstall --no-index --find-links Lib\ensurepip\_bundled pip</code>.
         <code>[INSTALLDIR]</code> is replaced with the installation folder. It ends with a backslash, so write
         <code>"[INSTALLDIR]."</code> if it needs quotes.
       </p>
-      <p class="mb-2" data-scope="PER_USER">The programs have the permissions of the user. Console programs open a window as long as they run.</p>
-      <p class="mb-2" data-scope="PER_MACHINE" hidden>The programs run as the user SYSTEM without a visible window, so they must not ask for anything.</p>
+      <p class="mb-2" data-scope="PER_USER">The programs have the permissions of the user.</p>
+      <p class="mb-2" data-scope="PER_MACHINE" hidden>The programs run as the user SYSTEM, so they must not ask for anything.</p>
       <p class="mb-0">An uninstall does not remove files that the programs have created.</p>
     </div>
   </div>
@@ -42,6 +46,7 @@
       <option value="CONTINUE">Continue</option>
     </select></td>
     <td class="text-center"><input type="checkbox" data-key="repair" class="form-check-input" aria-label="Also for repairs"></td>
+    <td class="text-center"><input type="checkbox" data-key="minimized" class="form-check-input" aria-label="Minimized"></td>
     <td><button type="button" class="btn-close" data-action="remove" aria-label="Remove execution" title="Remove"></button></td>
   </tr>
 </template>

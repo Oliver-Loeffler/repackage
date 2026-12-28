@@ -36,17 +36,18 @@ public final class FormattedText {
         Matcher matcher = REFERENCE.matcher(text);
         int position = 0;
         while (matcher.find()) {
-            result.append(escapeLiteral(text.substring(position, matcher.start()))).append(matcher.group());
+            result.append(literal(text.substring(position, matcher.start()))).append(matcher.group());
             position = matcher.end();
         }
-        return result.append(escapeLiteral(text.substring(position))).toString();
+        return result.append(literal(text.substring(position))).toString();
     }
 
     private static boolean isKnown(String name) {
         return name.startsWith("%") || KNOWN.contains(name);
     }
 
-    private static String escapeLiteral(String text) {
+    /** Escapes all brackets, so the text cannot have references. */
+    public static String literal(String text) {
         return text.replaceAll("[\\[\\]{}]", "[\\\\$0]");
     }
 }

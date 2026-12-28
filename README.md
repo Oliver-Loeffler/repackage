@@ -143,8 +143,12 @@ have to run then, and with which arguments. For example, `python.exe` with
   used in the arguments, other names in square brackets are rejected. The folder ends with a backslash, which must not be
   followed by a quotation mark: `"[INSTALLDIR]."` works.
 - If a program ends with an exit code other than 0, Windows undoes the installation, or continues if that is selected.
-- Per-user packages run the programs with the permissions of the user, and console programs open a window. Per-machine
-  packages run them as the user SYSTEM without a visible window, so they must not ask for anything.
+- Per-user packages run the programs with the permissions of the user. Per-machine packages run them as the user SYSTEM, so
+  they must not ask for anything.
+- Console programs open a window as long as they run. *Minimized* only shows it for a moment and then in the taskbar. Windows
+  Installer cannot do that itself, so the MSI starts the program with Windows PowerShell. If PowerShell is blocked or
+  restricted on a computer, such a program fails. The option does not change the windows of other programs. It is
+  experimental: so far it was only tested in Wine with PowerShell 7.4, not on Windows with its PowerShell 5.1.
 - The environment variables of the package are not visible for the programs yet.
 - An uninstall does not remove files that the programs have created, and also keeps the folders with such files.
 

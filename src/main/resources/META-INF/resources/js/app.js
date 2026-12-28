@@ -367,7 +367,7 @@ function renderExecutions() {
 }
 
 $('add-execution').addEventListener('click', () => {
-  state.executions.push({ program: '', arguments: '', onFailure: 'CANCEL', repair: false });
+  state.executions.push({ program: '', arguments: '', onFailure: 'CANCEL', repair: false, minimized: false });
   renderExecutions();
   $('executions').tBodies[0].lastElementChild.querySelector('input').focus();
 });

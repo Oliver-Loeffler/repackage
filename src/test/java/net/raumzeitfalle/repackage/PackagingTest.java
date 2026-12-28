@@ -197,7 +197,7 @@ class PackagingTest {
                 List.of(new ExtraItem("cönf/ä.txt", false, 3, new Upload("extra", "x.txt"))),
                 new Dialogs(true, false, new Upload("banner", "b n.png"), new Upload("background", "bg.png"), "",
                         new Upload("license", "l.txt")),
-                null), new Execution("bin/app.exe", "--init", FailureMode.CANCEL, true));
+                null), new Execution("bin/app.exe", "--init", FailureMode.CANCEL, true, false));
         byte[] license = "My license".getBytes(StandardCharsets.UTF_8);
 
         Path bundle = unpackBundle(run("/api/bundles", config, Map.of(
@@ -268,9 +268,9 @@ class PackagingTest {
         String special = "\"[INSTALLDIR].\" [1] {y} $(z) <ü> %PATH% & " + "l".repeat(1000);
         InstallerConfig config = TestConfigs.withExecutions(
                 config(scope, List.of(), List.of(), List.of(), new Dialogs(true, false, null, null, "", null), null),
-                new Execution("Python.exe", pip, FailureMode.CANCEL, true),
-                new Execution("b\\python [2].exe", special, FailureMode.CONTINUE, false),
-                new Execution("b/python [2].exe", "", null, false));
+                new Execution("Python.exe", pip, FailureMode.CANCEL, true, false),
+                new Execution("b\\python [2].exe", special, FailureMode.CONTINUE, false, true),
+                new Execution("b/python [2].exe", "", null, false, false));
 
         // The second program has the same content as the first one, so it is a copy that Windows creates.
         JsonPath job = build(config, Map.of("zip", zip(Map.of("python.exe", "p", "b/python [2].exe", "p"))), false);
@@ -279,9 +279,17 @@ class PackagingTest {
         Path msi = download(job, "setup.msi");
         String escaped = "\"[INSTALLDIR].\" [\\[]1[\\]] [\\{]y[\\}] $(z) <ü> %PATH% & " + "l".repeat(1000);
         String copy = "\"[INSTALLDIR]b\\python [\\[]2[\\]].exe\"";
+        // PowerShell minimizes its own window, and starts the unchanged command line behind the script in it.
+        String minimized = "\"[System64Folder]WindowsPowerShell\\v1.0\\powershell.exe\" -WindowStyle Minimized -NoProfile"
+                + " -Command \"$ErrorActionPreference='Stop';$q=[\\[]char[\\]]34;"
+                + "$c=([\\[]Environment[\\]]::CommandLine -split ('#'+$q+' '),2)[\\[]1[\\]];"
+                + "$s=' ';if($c[\\[]0[\\]] -eq $q)[\\{]$s=$q;$c=$c.Substring(1)[\\}];$f,$a=$c -split $s,2;"
+                + "$a=([\\[]string[\\]]$a).TrimStart();"
+                + "$i=New-Object Diagnostics.ProcessStartInfo $f,$a;$i.UseShellExecute=$false;"
+                + "$p=[\\[]Diagnostics.Process[\\]]::Start($i);$p.WaitForExit();exit $p.ExitCode #\" ";
         assertEquals(List.of(
                 List.of("Execution1", type, "INSTALLDIR", "\"[INSTALLDIR]Python.exe\" " + pip),
-                List.of("Execution2", typeIfErrorsAreIgnored, "INSTALLDIR", copy + " " + escaped),
+                List.of("Execution2", typeIfErrorsAreIgnored, "INSTALLDIR", minimized + copy + " " + escaped),
                 List.of("Execution3", type, "INSTALLDIR", copy)), executions(msi));
         Map<String, List<String>> sequence = table(msi, "InstallExecuteSequence").stream()
                 .collect(Collectors.toMap(row -> row[0], row -> List.of(row[1], row[2])));
