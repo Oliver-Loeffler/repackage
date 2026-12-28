@@ -56,14 +56,17 @@ public class PackagingService {
     private final IconConverter icons;
     private final WixGenerator generator;
     private final BundleWriter bundleWriter;
+    private final JobHistory history;
     private final ThreadPoolExecutor executor;
     private final Map<String, Job> jobs = new ConcurrentHashMap<>();
     /** Only a restart of the application ends this mode, so it must not be stored or reset anywhere. */
     private volatile boolean maintenanceMode;
 
     public PackagingService(PackagingConfig settings, WorkDirectory workDirectory, MsiTools tools,
-            SymbolStripper stripper, IconConverter icons, WixGenerator generator, BundleWriter bundleWriter) {
+            SymbolStripper stripper, IconConverter icons, WixGenerator generator, BundleWriter bundleWriter,
+            JobHistory history) {
         this.bundleWriter = bundleWriter;
+        this.history = history;
         this.settings = settings;
         this.workDirectory = workDirectory;
         this.tools = tools;
@@ -82,6 +85,11 @@ public class PackagingService {
 
     public Optional<Job> job(String id) {
         return Optional.ofNullable(jobs.get(id));
+    }
+
+    /** What is left of a job after its files were deleted. */
+    public Optional<JobHistory.Entry> endedJob(String id) {
+        return history.find(id);
     }
 
     /** Checks whether the goal can be reached with this configuration and the available tools. */
@@ -277,6 +285,7 @@ public class PackagingService {
             } else {
                 workDirectory.delete(job.uploads());
             }
+            history.add(job.id(), new JobHistory.Entry(result, job.log().linesFrom(0)));
             job.status(result);
         }
     }
@@ -493,7 +502,7 @@ public class PackagingService {
         workDirectory.deleteOlderThan(limit, directory -> jobs.containsKey(id(directory)));
     }
 
-    /** Deletes all jobs that have ended, with their results, logs and uploads. */
+    /** Deletes all jobs that have ended, with their results and uploads. Only the history still has their logs. */
     public void deleteEndedJobs() {
         deleteEndedJobs(Instant.MAX);
     }

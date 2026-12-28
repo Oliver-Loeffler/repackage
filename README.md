@@ -252,15 +252,18 @@ To use another tool, set `repackage.strip`. ARM64 programs need one that support
 
 Uploads and jobs are stored in `repackage.work-dir`, by default `/var/tmp/repackage`.
 
-- When a job succeeds or fails, its uploads and unpacked files are deleted. The result and the log stay for
-  `repackage.retention` (24 hours), but not longer than the application runs.
+- When a job succeeds or fails, its uploads and unpacked files are deleted. The result stays for `repackage.retention`
+  (24 hours), but not longer than the application runs.
 - When a job is cancelled, its uploads stay for the same time, so that it can be restarted. Everything else except for the
   log is deleted.
-- The start deletes everything that is left from a previous run, for example after a crash or power failure. It does not
-  do that while another instance uses the same directory; each one holds a lock on the file `lock` there.
-- The tab *Maintenance* shows the free and used space. *Delete temporary files* deletes all jobs that have ended, including
-  results that were not downloaded yet and the uploads of cancelled jobs. *Stop all jobs* cancels those that are waiting or
-  running. Both affect the jobs of all users, so only [administrators](#users) can do that.
+- The logs of ended jobs are kept in the folder `history`, also after their files were deleted and after a restart. So the
+  tab *Build* can still show them. If there are more than `repackage.max-job-logs` (500), the oldest ones are deleted.
+- The start deletes all other files that are left from a previous run, for example after a crash or power failure. It does
+  not do that while another instance uses the same directory; each one holds a lock on the file `lock` there.
+- The tab *Maintenance* shows the free and used space. *Delete temporary files* deletes the files of all jobs that have
+  ended, including results that were not downloaded yet and the uploads of cancelled jobs, but not their logs. *Stop all
+  jobs* cancels those that are waiting or running. Both affect the jobs of all users, so only [administrators](#users) can
+  do that.
 - New jobs are rejected if they would leave less than `repackage.min-free-space` (2 GB) on the disk.
 
 ## Maintenance mode
@@ -270,7 +273,7 @@ the tab *Maintenance*. From then on, new installers and bundles are rejected for
 still being uploaded, and cancelled jobs cannot be restarted. Jobs that are waiting or running continue, unless *Stop all jobs* cancels
 them. Results can still be downloaded, and configurations can be saved.
 
-Only a restart of the application ends this mode. It deletes all jobs and their results.
+Only a restart of the application ends this mode. It deletes all jobs and their results, but not their logs.
 
 ## Good to know
 

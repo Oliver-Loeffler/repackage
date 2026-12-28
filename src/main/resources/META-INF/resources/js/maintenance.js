@@ -70,8 +70,8 @@ export function showMaintenance() {
 $('maintenance-refresh').addEventListener('click', () => load());
 
 $('delete-files').addEventListener('click', async () => {
-  if (!confirm('Delete the results, logs and uploaded files of all jobs that have ended, also those of other users?\n\n'
-    + 'Installers and bundles that were not downloaded yet are lost.')) {
+  if (!confirm('Delete the results and uploaded files of all jobs that have ended, also those of other users?\n\n'
+    + 'Installers and bundles that were not downloaded yet are lost. Only the logs are kept.')) {
     return;
   }
   $('delete-files').disabled = true;

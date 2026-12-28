@@ -12,7 +12,7 @@
       <dt class="col-3 fw-normal">Used</dt><dd class="col-9 mb-2"><span id="used-space"></span> <small id="deletable" class="text-body-secondary"></small></dd>
     </dl>
     <button type="button" id="delete-files" class="btn btn-outline-secondary btn-sm" disabled{#if !administrator} hidden{/if}>Delete temporary files…</button>
-    <p class="form-text text-body-secondary mb-0"{#if !administrator} hidden{/if}>Deletes the results, logs and uploaded files of all jobs that have ended. Jobs that are waiting or running keep theirs.</p>
+    <p class="form-text text-body-secondary mb-0"{#if !administrator} hidden{/if}>Deletes the results and uploaded files of all jobs that have ended. Their logs are kept. Jobs that are waiting or running keep their files.</p>
 
     <h3 class="h6 mt-4">Jobs</h3>
     <dl class="row gx-2 mb-1">

@@ -170,7 +170,12 @@ class CancelTest {
         assertEquals(Set.of("job-" + running, "job-" + waiting), jobDirectories());
         assertTrue(files(running).containsAll(List.of("main.wxs", "sources", "uploads")));
         send(cancelled, "restart", 404);
-        given().get("/api/jobs/" + cancelled).then().statusCode(404);
+        JsonPath history = state(cancelled);
+        assertEquals(List.of("CANCELLED", true, true, List.of()), List.of(history.getString("status"),
+                history.getBoolean("finished"), history.getBoolean("filesDeleted"), history.getList("artifacts")));
+        assertEquals("Cancelled. The uploaded files are kept, so the job can be restarted",
+                history.getList("lines.text").getLast());
+        assertFalse(state(running).getBoolean("filesDeleted"));
 
         assertEquals(0, maintain("stop-jobs").getInt("waiting"));
         await(running, state -> state.getBoolean("finished"));
@@ -181,9 +186,13 @@ class CancelTest {
         assertFalse(state(waiting).getString("lines.text").contains("Packaging"), "it must not start in between");
 
         JsonPath empty = maintain("delete-files");
-        assertEquals(List.of(0, 0, 0, 0), List.of(empty.getInt("used"), empty.getInt("deletable"),
-                empty.getInt("running"), empty.getInt("waiting")));
+        assertEquals(List.of(0, 0, 0), List.of(empty.getInt("deletable"), empty.getInt("running"),
+                empty.getInt("waiting")));
         assertEquals(Set.of(), jobDirectories());
+        // Only the logs are left.
+        try (var logs = Files.list(settings.workDir().resolve("history"))) {
+            assertEquals(logs.count() * 4096, empty.getLong("used"));
+        }
 
         Files.delete(HANG);
         String next = submit("jobs", new byte[1]);

@@ -21,6 +21,9 @@ public interface PackagingConfig {
 
     Duration retention();
 
+    /** How many logs of ended jobs are kept after their files were deleted. */
+    int maxJobLogs();
+
     /** Where scripts/build-msitools.sh installs its result. */
     Path msitoolsHome();
 

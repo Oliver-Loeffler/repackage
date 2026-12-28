@@ -34,7 +34,7 @@ const MAX_JOBS = 20;
 const jobs = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? '[]');
 
 function renderJobs() {
-  $('job-row').hidden = jobs.length < 2;
+  $('job-row').hidden = !jobs.some(job => job.id !== current); // there has to be a way back to each other job
   $('job-select').replaceChildren(...jobs.map(job => new Option(job.label, job.id, false, job.id === current)));
   if (!jobs.some(job => job.id === current)) {
     $('job-select').selectedIndex = -1;
@@ -45,14 +45,6 @@ function addJob(id, label) {
   if (!jobs.some(job => job.id === id)) {
     jobs.unshift({ id, label });
     jobs.splice(MAX_JOBS);
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(jobs));
-  }
-}
-
-function removeJob(id) {
-  const index = jobs.findIndex(job => job.id === id);
-  if (index >= 0) {
-    jobs.splice(index, 1);
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(jobs));
   }
 }
@@ -180,6 +172,7 @@ export async function startJob(goal, name, form) {
   current = null;
   view++;
   reset();
+  renderJobs();
   showStatus('RUNNING', 'Uploading…');
   const showProgress = progress => {
     const percent = Math.floor(100 * progress);
@@ -234,16 +227,15 @@ export async function showJob(id, save = false) {
         showStatus('FAILED', 'This job does not exist any more');
         $('build-status').className = 'text-body-secondary';
         $('build-badge').hidden = true;
-        removeJob(id);
-        renderJobs();
         ended = true;
         return;
       }
       const state = await response.json();
       next = state.next;
       appendLines(state.lines);
-      showStatus(state.status);
-      showActions(state.status);
+      showStatus(state.status, state.filesDeleted
+        ? `${LABELS[state.status]}. The files of this job were deleted, only its log is left` : undefined);
+      showActions(state.filesDeleted ? null : state.status);
       showArtifacts(id, state.finished ? state.artifacts : []);
       if (state.finished) {
         ended = true;
@@ -259,6 +251,9 @@ export async function showJob(id, save = false) {
     await pause();
   }
 }
+
+// The jobs from before a reload or a login, even if none of them is shown.
+renderJobs();
 
 /** Has to be called after jobs were deleted on the server. One that is waiting or running still exists. */
 export function refreshJob() {

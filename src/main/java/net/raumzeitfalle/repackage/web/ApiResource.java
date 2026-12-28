@@ -4,11 +4,13 @@ import java.io.File;
 import java.io.IOException;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import jakarta.ws.rs.BadRequestException;
 import jakarta.ws.rs.ClientErrorException;
@@ -29,6 +31,7 @@ import org.jboss.resteasy.reactive.multipart.FileUpload;
 import org.jboss.resteasy.reactive.server.ServerExceptionMapper;
 import net.raumzeitfalle.repackage.build.Job;
 import net.raumzeitfalle.repackage.build.Job.Artifact;
+import net.raumzeitfalle.repackage.build.JobHistory;
 import net.raumzeitfalle.repackage.build.JobLog;
 import net.raumzeitfalle.repackage.build.MaintenanceModeException;
 import net.raumzeitfalle.repackage.build.PackagingService;
@@ -53,9 +56,12 @@ public class ApiResource {
     public record JobCreated(String id) {
     }
 
-    /** @param next the index for the next request, to get only the lines that were added since */
+    /**
+     * @param next the index for the next request, to get only the lines that were added since
+     * @param filesDeleted whether only the log is left of the job
+     */
     public record JobState(Job.Status status, boolean finished, List<JobLog.Line> lines, int next,
-            List<Artifact> artifacts) {
+            List<Artifact> artifacts, boolean filesDeleted) {
     }
 
     private final PackagingService packaging;
@@ -130,11 +136,19 @@ public class ApiResource {
     @GET
     @jakarta.ws.rs.Path("/jobs/{id}")
     public JobState state(@PathParam("id") String id, @QueryParam("from") int from) {
-        Job job = job(id);
+        Optional<Job> existing = packaging.job(id);
+        if (existing.isEmpty()) {
+            JobHistory.Entry ended = packaging.endedJob(id).orElseThrow(NotFoundException::new);
+            List<JobLog.Line> lines = ended.lines();
+            return new JobState(ended.status(), true, lines.subList(Math.clamp(from, 0, lines.size()), lines.size()),
+                    lines.size(), List.of(), true);
+        }
+        Job job = existing.get();
         // The status has to be read first: a finished job does not get any more lines.
         Job.Status status = job.status();
         List<JobLog.Line> lines = job.log().linesFrom(from);
-        return new JobState(status, status.finished(), lines, Math.max(from, 0) + lines.size(), job.artifacts());
+        return new JobState(status, status.finished(), lines, Math.max(from, 0) + lines.size(), job.artifacts(),
+                status.finished() && Files.notExists(job.directory()));
     }
 
     /** Stops a job and deletes what it has created. It may finish before that, so this is only a request. */
