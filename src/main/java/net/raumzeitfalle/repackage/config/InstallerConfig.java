@@ -143,10 +143,9 @@ public record InstallerConfig(
      * @param program path inside the installation directory, which is also the working directory
      * @param onFailure what happens if the program ends with an exit code other than 0
      * @param repair whether it also runs when the installation is repaired
-     * @param minimized whether its console window is minimized
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Execution(String program, String arguments, FailureMode onFailure, boolean repair, boolean minimized) {
+    public record Execution(String program, String arguments, FailureMode onFailure, boolean repair) {
         public Execution {
             program = trim(program);
             arguments = trim(arguments);

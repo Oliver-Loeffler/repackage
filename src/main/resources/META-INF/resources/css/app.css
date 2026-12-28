@@ -63,10 +63,9 @@ main { flex: 1; min-height: 0; padding: .75rem; }
 .w-status { width: 90px; }
 .w-failure { width: 150px; }
 .w-repair { width: 130px; }
-.w-minimized { width: 100px; }
 .w-actions { width: 36px; }
 /* Narrow windows scroll the table, otherwise nothing would be left for the arguments. */
-#executions { min-width: 820px; }
+#executions { min-width: 720px; }
 
 .dialog-form { max-width: 1000px; }
 .dialog-form input[type="file"] { max-width: 420px; }

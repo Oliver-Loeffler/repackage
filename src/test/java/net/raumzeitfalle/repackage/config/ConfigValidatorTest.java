@@ -106,7 +106,7 @@ class ConfigValidatorTest {
             "bin/app.exe    | [INSTALLDR]          | arguments" })
     void checksExecutions(String program, String arguments, String problem) {
         InstallerConfig config = TestConfigs.withExecutions(TestConfigs.withZip(false, "bin/app.exe", "bin/run.bat"),
-                new Execution(program, arguments, null, false, false));
+                new Execution(program, arguments, null, false));
 
         assertEquals(problem == null ? List.of() : List.of("executions[0]." + problem), fields(config));
     }
@@ -145,7 +145,7 @@ class ConfigValidatorTest {
     @ParameterizedTest
     @CsvSource({ "99,true", "100,false" })
     void limitsTheNumberOfExecutions(int count, boolean valid) {
-        Execution[] executions = Collections.nCopies(count, new Execution("a.exe", "", null, false, false)).toArray(new Execution[0]);
+        Execution[] executions = Collections.nCopies(count, new Execution("a.exe", "", null, false)).toArray(new Execution[0]);
 
         assertEquals(valid ? List.of() : List.of("executions"),
                 fields(TestConfigs.withExecutions(TestConfigs.withZip(false, "a.exe"), executions)));
