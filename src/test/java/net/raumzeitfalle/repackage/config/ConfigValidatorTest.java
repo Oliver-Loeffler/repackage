@@ -16,12 +16,12 @@ import net.raumzeitfalle.repackage.config.InstallerConfig.Arch;
 import net.raumzeitfalle.repackage.config.InstallerConfig.EnvironmentMode;
 import net.raumzeitfalle.repackage.config.InstallerConfig.EnvironmentVariable;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Execution;
+import net.raumzeitfalle.repackage.config.InstallerConfig.Feature;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Font;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Scope;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Shortcut;
 import net.raumzeitfalle.repackage.config.InstallerConfig.ShortcutType;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Upload;
-import net.raumzeitfalle.repackage.config.InstallerConfig.UserLocation;
 import net.raumzeitfalle.repackage.config.Payload.PayloadFile;
 
 class ConfigValidatorTest {
@@ -31,14 +31,13 @@ class ConfigValidatorTest {
         assertEquals(List.of(), fields(config(Scope.PER_MACHINE,
                 List.of(shortcut("App", ShortcutType.FILE, "BIN\\app.exe"),
                         shortcut("Help", ShortcutType.URL, "https://example.org/help?a=1")),
-                List.of(new EnvironmentVariable("APP_HOME", "[INSTALLDIR]", EnvironmentMode.SET)),
+                List.of(new EnvironmentVariable("APP_HOME", "[INSTALLDIR]", EnvironmentMode.SET, "")),
                 List.of(), null, zip(false, "bin/app.exe"))));
     }
 
     @Test
     void packagesAre64BitByDefault() {
-        assertEquals(Arch.X64, new InstallerConfig(null, null, null, null, Scope.PER_USER, null, null, null, null, null, null, null,
-                null, null, null, null, null, null, null, null, null).arch());
+        assertEquals(Arch.X64, TestConfigs.with(TestConfigs.withZip(false), "arch", null).arch());
     }
 
     @Test
@@ -46,14 +45,14 @@ class ConfigValidatorTest {
         assertEquals(
                 List.of("name", "manufacturer", "version", "upgradeCode", "scope", "zip"),
                 fields(new InstallerConfig(null, null, null, null, null, null, null, null, null, null, null, null, null, null, null,
-                        null, null, null, null, null, null)));
+                        null, null, null, null, null, null, null, null)));
         assertEquals(
                 List.of("shortcuts[0].target", "shortcuts[1].name", "shortcuts[1].target", "environment[0].name",
                         "environment[0].value"),
                 fields(config(Scope.PER_USER,
                         List.of(shortcut("App", ShortcutType.FILE, "missing.exe"),
                                 shortcut("app", ShortcutType.URL, "javascript:alert(1)")),
-                        List.of(new EnvironmentVariable("A B", "[InstallDir]", EnvironmentMode.SET)),
+                        List.of(new EnvironmentVariable("A B", "[InstallDir]", EnvironmentMode.SET, "")),
                         List.of(), null, zip(false, "app.exe"))));
     }
 
@@ -61,9 +60,7 @@ class ConfigValidatorTest {
     @CsvSource({ "1.0,true", "1.2.3,true", "255.255.65535.1,true", "1,false", "256.0,false", "1.0.65536,false",
             "1.0-SNAPSHOT,false" })
     void checksVersion(String version, boolean valid) {
-        InstallerConfig config = new InstallerConfig("App", "Acme", version, TestConfigs.UPGRADE_CODE,
-                Scope.PER_MACHINE, Arch.X86, UserLocation.LOCAL, "", "", "", "", null, null, null, null, null, null, null, null,
-                null, zip(false, "a.txt"));
+        InstallerConfig config = TestConfigs.with(TestConfigs.withZip(false, "a.txt"), "version", version);
 
         assertEquals(valid ? List.of() : List.of("version"), fields(config));
     }
@@ -87,7 +84,7 @@ class ConfigValidatorTest {
     @CsvSource({ ",true", "IMG\\logo.PNG,true", "img/logo.svg,false", "app.exe,false" })
     void checksIcons(String path, boolean valid) {
         InstallerConfig config = config(Scope.PER_USER,
-                List.of(new Shortcut("App", ShortcutType.FILE, "app.exe", "", "", path, null)), List.of(), List.of(),
+                List.of(new Shortcut("App", ShortcutType.FILE, "app.exe", "", "", path, null, "")), List.of(), List.of(),
                 null, zip(false, "app.exe", "img/logo.png"));
 
         assertEquals(valid ? List.of() : List.of("iconPath", "shortcuts[0].iconPath"),
@@ -108,7 +105,7 @@ class ConfigValidatorTest {
             "bin/app.exe    | [INSTALLDR]          | arguments" })
     void checksExecutions(String program, String arguments, String problem) {
         InstallerConfig config = TestConfigs.withExecutions(TestConfigs.withZip(false, "bin/app.exe", "bin/run.bat"),
-                new Execution(program, arguments, null, false));
+                new Execution(program, arguments, null, false, ""));
 
         assertEquals(problem == null ? List.of() : List.of("executions[0]." + problem), fields(config));
     }
@@ -147,7 +144,7 @@ class ConfigValidatorTest {
     @ParameterizedTest
     @CsvSource({ "99,true", "100,false" })
     void limitsTheNumberOfExecutions(int count, boolean valid) {
-        Execution[] executions = Collections.nCopies(count, new Execution("a.exe", "", null, false)).toArray(new Execution[0]);
+        Execution[] executions = Collections.nCopies(count, new Execution("a.exe", "", null, false, "")).toArray(new Execution[0]);
 
         assertEquals(valid ? List.of() : List.of("executions"),
                 fields(TestConfigs.withExecutions(TestConfigs.withZip(false, "a.exe"), executions)));
@@ -156,15 +153,90 @@ class ConfigValidatorTest {
     @Test
     void checksFonts() {
         Upload upload = new Upload("key", "x.ttf");
-        InstallerConfig config = TestConfigs.withFonts(TestConfigs.withZip(false, "a.ttf"), new Font("a.ttf", 1, upload),
-                new Font("A.TTF", 1, upload), new Font("b.otf", 1, upload), new Font("../b.ttf", 1, upload),
-                new Font("b.ttf", 1, null));
+        InstallerConfig config = TestConfigs.withFonts(TestConfigs.withZip(false, "a.ttf"), new Font("a.ttf", 1, upload, ""),
+                new Font("A.TTF", 1, upload, ""), new Font("b.otf", 1, upload, ""), new Font("../b.ttf", 1, upload, ""),
+                new Font("b.ttf", 1, null, ""));
 
         assertEquals(List.of("fonts[4]", "fonts[1]", "fonts[2]", "fonts[3]"), fields(config));
         assertEquals(List.of("a.ttf", "b.ttf"), Payload.of(config).fonts().stream().map(PayloadFile::path).toList());
         // They count for the disk space, and an installer can consist of fonts only.
         assertEquals(3, Payload.of(config).totalSize());
-        assertEquals(List.of(), fields(TestConfigs.withFonts(TestConfigs.withZip(false), new Font("a.ttf", 1, upload))));
+        assertEquals(List.of(), fields(TestConfigs.withFonts(TestConfigs.withZip(false), new Font("a.ttf", 1, upload, ""))));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "Docs                            | Documentation |",
+            "_docs_2                         | Main          |",
+            "Mainly                          | Documentation |",
+            "a23456789012345678901234567890  | Documentation |",
+            "a234567890123456789012345678901 | Documentation | id",
+            "2Docs                           | Documentation | id",
+            "My.Docs                         | Documentation | id",
+            "ALL                             | Documentation | id",
+            "main                            | Documentation | id",
+            "Main2                           | Documentation | id",
+            "''                              | Documentation | id",
+            "Docs                            | ''            | name",
+            "''                              | ''            | name" })
+    void checksFeatures(String id, String name, String problem) {
+        InstallerConfig config = TestConfigs.withFeatureFolders(TestConfigs.withFeatures(
+                TestConfigs.withZip(false, "docs/a.txt"), new Feature(id, name, "", true)), "docs", id);
+
+        assertEquals(problem == null ? List.of() : List.of("features[0]." + problem), fields(config));
+    }
+
+    @Test
+    void featuresMustBeDifferentAndUsed() {
+        InstallerConfig config = TestConfigs.withFeatures(TestConfigs.withZip(false, "docs/a.txt", "tools/b.txt"),
+                new Feature("Docs", "Documentation", "", true), new Feature("DOCS", "Other", "", true),
+                new Feature("Tools", "documentation", "x".repeat(256), true), new Feature("Unused", "Unused", "", false));
+
+        assertEquals(List.of("features[1].id", "features[2].name", "features[2].description", "features[3].name",
+                "featureFolders[1].feature"),
+                fields(TestConfigs.withFeatureFolders(config, "docs", "Docs", "docs/x/..", "Missing", "tools", "Tools"))
+                        .stream().filter(field -> !field.endsWith(".path")).toList());
+    }
+
+    @Test
+    void checksFoldersOfFeatures() {
+        InstallerConfig config = TestConfigs.withFeatures(TestConfigs.withZip(true, "app/docs/a.txt", "app/b/c.txt"),
+                new Feature("Docs", "Documentation", "", true));
+
+        assertEquals(List.of(), fields(TestConfigs.withFeatureFolders(config, "DOCS\\", "Docs", "b", "")));
+        assertEquals(List.of("featureFolders[1].path", "featureFolders[2].path", "featureFolders[3].path",
+                "featureFolders[4].path"),
+                fields(TestConfigs.withFeatureFolders(config, "docs", "Docs", "Docs/", "", "app", "", "docs/a.txt", "", "",
+                        "")));
+    }
+
+    /** Otherwise the user could install a link without its program. */
+    @ParameterizedTest
+    @CsvSource({ "'','',true", "'',Docs,true", "Docs,Docs,true", "Docs,'',false", "Docs,Tools,false" })
+    void programsMustBeInstalledWithTheirLinksAndExecutions(String folder, String selected, boolean valid) {
+        InstallerConfig config = TestConfigs.withExecutions(config(Scope.PER_USER,
+                List.of(new Shortcut("App", ShortcutType.FILE, "Docs\\app.exe", "", "", "", null, selected)), List.of(),
+                List.of(), null, zip(false, "docs/app.exe", "d/a", "t/a")),
+                new Execution("docs/app.exe", "", null, false, selected));
+        config = TestConfigs.withFeatures(config, new Feature("Docs", "Documentation", "", true),
+                new Feature("Tools", "Tools", "", true));
+
+        assertEquals(valid ? List.of() : List.of("shortcuts[0].feature", "executions[0].feature"),
+                fields(TestConfigs.withFeatureFolders(config, "docs", folder, "d", "Docs", "t", "Tools")));
+    }
+
+    @ParameterizedTest
+    @CsvSource({ "APPEND,'',PREPEND,Docs,true", "APPEND,Docs,APPEND,Docs,false", "APPEND,'',APPEND,'',false",
+            "SET,'',APPEND,Docs,false", "SET,'',SET,Docs,false" })
+    void severalFeaturesCanExtendTheSameVariable(EnvironmentMode mode, String feature, EnvironmentMode otherMode,
+            String otherFeature, boolean valid) {
+        InstallerConfig config = config(Scope.PER_USER, List.of(),
+                List.of(new EnvironmentVariable("PATH", "a", mode, feature),
+                        new EnvironmentVariable("Path", "b", otherMode, otherFeature)),
+                List.of(), null, zip(false, "docs/a.txt"));
+
+        assertEquals(valid ? List.of() : List.of("environment[1].name"), fields(TestConfigs.withFeatureFolders(
+                TestConfigs.withFeatures(config, new Feature("Docs", "Documentation", "", true)), "docs", "Docs")));
     }
 
     @Test
@@ -173,7 +245,7 @@ class ConfigValidatorTest {
     }
 
     private static Shortcut shortcut(String name, ShortcutType type, String target) {
-        return new Shortcut(name, type, target, "", "", "", null);
+        return new Shortcut(name, type, target, "", "", "", null, "");
     }
 
     private static List<String> fields(InstallerConfig config) {

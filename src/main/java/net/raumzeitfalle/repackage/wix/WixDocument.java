@@ -1,5 +1,6 @@
 package net.raumzeitfalle.repackage.wix;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import net.raumzeitfalle.repackage.config.InstallerConfig;
@@ -19,29 +20,42 @@ public record WixDocument(
         List<Execution> executions,
         List<Cleanup> cleanup,
         List<Font> fonts,
-        List<List<String>> features) {
+        Feature mainFeature,
+        List<Feature> features) {
+
+    /**
+     * A part of the package that the user can select, or the main feature with everything that is always installed.
+     *
+     * @param level Windows selects those with the level 1 by default
+     * @param partPrefix with a number after it, this is the ID for one of its parts
+     * @param parts the IDs of its components. There are several lists if it has more than Windows allows for one feature
+     */
+    public record Feature(String id, String title, String description, int level, String partPrefix,
+            List<List<String>> parts) {
+    }
 
     /** A directory and its components; the parent is either listed before or one of the predefined folders. */
     public record Directory(String id, String parentId, String name, List<Component> components) {
     }
 
     /**
+     * @param feature the ID of the feature that it belongs to, or an empty text for the main feature
      * @param removeFolderId set if this component has to remove its directory on uninstall
      * @param registryRoot set if a registry value identifies the component; otherwise that is its first file
      * @param registryText the text to store in this registry value; it is a number without a meaning if not set
      */
-    public record Component(String id, String guid, String removeFolderId, String registryRoot, String registryText,
-            boolean createFolder, List<File> files, List<Copy> copies, List<Shortcut> shortcuts,
+    public record Component(String id, String guid, String feature, String removeFolderId, String registryRoot,
+            String registryText, boolean createFolder, List<File> files, List<Copy> copies, List<Shortcut> shortcuts,
             List<Variable> variables) {
 
         Component withCreateFolder() {
-            return new Component(id, guid, removeFolderId, registryRoot, registryText, true, files, copies, shortcuts,
-                    variables);
+            return new Component(id, guid, feature, removeFolderId, registryRoot, registryText, true, files, copies,
+                    shortcuts, variables);
         }
 
         Component withRemoveFolder(String removeFolderId) {
-            return new Component(id, guid, removeFolderId, registryRoot, registryText, createFolder, files, copies,
-                    shortcuts, variables);
+            return new Component(id, guid, feature, removeFolderId, registryRoot, registryText, createFolder, files,
+                    copies, shortcuts, variables);
         }
     }
 
@@ -58,7 +72,7 @@ public record WixDocument(
      *
      * @param title the name for the registry, or null if Windows Installer registers the font
      */
-    public record Font(String componentId, String guid, File file, String title) {
+    public record Font(String componentId, String guid, String feature, File file, String title) {
     }
 
     public record Media(int id, String cabinet, String embedded) {
@@ -129,12 +143,45 @@ public record WixDocument(
         return config.dialogs().choosesDirectory();
     }
 
+    public boolean featureChoice() {
+        return config.choosesFeatures();
+    }
+
     /** Whether the MSI has to find the installation directory of an earlier installation again. */
     public boolean rememberDirectory() {
-        return directoryChoice() || !cleanup.isEmpty();
+        return directoryChoice() || !cleanup.isEmpty() || !features.isEmpty();
     }
 
     public boolean license() {
         return config.dialogs().hasLicense();
+    }
+
+    /** Whether the main.wxs defines the order of the dialogs. Otherwise it uses one of those that wixl has. */
+    public boolean ownWizard() {
+        return wizard() && (featureChoice() || !license());
+    }
+
+    /** The dialogs before an installation starts, in their order. */
+    private List<String> pages() {
+        List<String> pages = new ArrayList<>(List.of("WelcomeDlg"));
+        if (license()) {
+            pages.add("LicenseAgreementDlg");
+        }
+        if (directoryChoice()) {
+            pages.add("InstallDirDlg");
+        }
+        if (featureChoice()) {
+            pages.add("CustomizeDlg");
+        }
+        pages.add("VerifyReadyDlg");
+        return pages;
+    }
+
+    public String pageAfter(String page) {
+        return pages().get(pages().indexOf(page) + 1);
+    }
+
+    public String pageBefore(String page) {
+        return pages().get(pages().indexOf(page) - 1);
     }
 }

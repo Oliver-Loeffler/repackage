@@ -33,9 +33,8 @@ final class BuildCommands {
         build.addAll(options);
         build.addAll(List.of("-o", output, "main.wxs"));
         commands.add(build);
-        for (EnvironmentVariable variable : config.environment()) {
-            commands.add(List.of(msibuild, output, "-q", markForRemoval(config, variable.name())));
-        }
+        config.environment().stream().map(EnvironmentVariable::name).distinct()
+                .forEach(name -> commands.add(List.of(msibuild, output, "-q", markForRemoval(config, name))));
         for (int i = 0; i < config.executions().size(); i++) {
             commands.add(List.of(msibuild, output, "-q",
                     setWorkingDirectory(config, i, config.executions().get(i).onFailure())));

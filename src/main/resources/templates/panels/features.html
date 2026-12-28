@@ -1,0 +1,68 @@
+<section class="card panel" aria-labelledby="features-title">
+  <div class="card-header">
+    <h2 id="features-title" class="h6 mb-0">Features</h2>
+    <button type="button" id="add-feature" class="btn btn-outline-secondary btn-sm ms-auto">Add feature</button>
+  </div>
+  <div class="card-body">
+    <table id="features" data-field="features" class="table table-sm table-borderless" hidden>
+      <thead class="text-body-secondary"><tr><th class="w-name">Name</th><th>Description</th><th class="w-selected">Selected by default</th><th class="w-id">ID</th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <div class="text-body-secondary">
+      <p class="mb-2">
+        Features are parts of the package that the user can select or leave out, for example the documentation. With the setup
+        wizard, the user selects them on a page of their own, and can add or remove them later. Everything that does not
+        belong to a feature is always installed.
+      </p>
+      <p class="mb-2">
+        As soon as there is a feature here, it can be selected in the comboboxes of the start menu entries, additional files,
+        fonts, environment variables and executions. The files of the ZIP are assigned by their folders below.
+      </p>
+      <p class="mb-2">
+        The ID is created from the first name. Upgrades use it to keep the selection of the user, so do not change it any more
+        after the first release. The name can change at any time. In a command line, the IDs select the features:
+        <code>msiexec /i setup.msi ADDLOCAL=Main,Docs,Tools</code>. <code>Main</code> is everything that is always installed.
+      </p>
+      {#if wixl && !wixl.featureDialog}
+      <p class="mb-0">The installed <code>wixl</code> {wixl.version} does not have the page for the setup wizard. Run
+        <code>scripts/build-msitools.sh</code> to get a newer version. Features work without the wizard, and a bundle can be saved with both.</p>
+      {/if}
+    </div>
+  </div>
+</section>
+
+<section class="card panel" aria-labelledby="feature-folders-title">
+  <div class="card-header">
+    <h2 id="feature-folders-title" class="h6 mb-0">Folders of the ZIP file</h2>
+    <button type="button" id="add-feature-folder" class="btn btn-outline-secondary btn-sm ms-auto">Add folder</button>
+  </div>
+  <div class="card-body">
+    <table id="feature-folders" class="table table-sm table-borderless" hidden>
+      <thead class="text-body-secondary"><tr><th>Folder</th><th class="w-files">Files</th><th class="w-feature">Feature</th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <tbody></tbody>
+    </table>
+    <p class="text-body-secondary mb-0">
+      Everything in a folder and its subfolders belongs to the selected feature, for example <code>docs</code>. A subfolder can
+      have an entry of its own. All other files of the ZIP are always installed.
+    </p>
+  </div>
+</section>
+
+<template id="feature-row">
+  <tr>
+    <td><input data-key="name" class="form-control form-control-sm" aria-label="Name" placeholder="Documentation" maxlength="64"></td>
+    <td><input data-key="description" class="form-control form-control-sm" aria-label="Description" maxlength="255"></td>
+    <td class="text-center"><input type="checkbox" data-key="selected" class="form-check-input" aria-label="Selected by default"></td>
+    <td><input data-key="id" class="form-control form-control-sm font-monospace" aria-label="ID" maxlength="30" spellcheck="false"></td>
+    <td><button type="button" class="btn-close" data-action="remove" aria-label="Remove feature" title="Remove"></button></td>
+  </tr>
+</template>
+
+<template id="feature-folder-row">
+  <tr>
+    <td><input data-key="path" class="form-control form-control-sm font-monospace" list="zip-folders" aria-label="Folder" placeholder="docs" spellcheck="false"></td>
+    <td data-role="files"></td>
+    <td><select data-key="feature" class="form-select form-select-sm" aria-label="Feature"></select></td>
+    <td><button type="button" class="btn-close" data-action="remove" aria-label="Remove folder" title="Remove"></button></td>
+  </tr>
+</template>

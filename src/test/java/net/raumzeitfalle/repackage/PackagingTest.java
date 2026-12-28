@@ -91,9 +91,11 @@ class PackagingTest {
     @Test
     void savedConfigurationCanBeOpenedAgain() throws Exception {
         InstallerConfig config = TestConfigs.withIcon(config(Scope.PER_USER, List.of(),
-                List.of(new EnvironmentVariable("OPTS", "--a -->\"<&$x", EnvironmentMode.SET)), List.of(),
+                List.of(new EnvironmentVariable("OPTS", "--a -->\"<&$x", EnvironmentMode.SET, "Docs")), List.of(),
                 new Dialogs(true, false, null, null, "Line 1\nLine --- 2", null), TestConfigs.zip(true, "app/a.txt")),
                 "img/logo.svg", new Upload("icon", "logo.png"));
+        config = TestConfigs.withFeatureFolders(TestConfigs.withFeatures(config,
+                new Feature("Docs", "Documentation", "The user guide", false)), "docs", "Docs", "docs/license", "");
 
         byte[] saved = given().contentType("application/json").body(json.writeValueAsString(config))
                 .post("/api/configuration").then().statusCode(200).contentType("application/json")
@@ -116,12 +118,12 @@ class PackagingTest {
         assumeWixl();
         InstallerConfig config = config(Scope.PER_USER,
                 List.of(new Shortcut("Möbel", ShortcutType.FILE, "bin/app.exe", "--home \"[INSTALLDIR]\"", "Descr",
-                        "", new Upload("icon", "app.ico")),
-                        new Shortcut("Help", ShortcutType.URL, "https://example.org/?a=1&b=2", "", "", "", null)),
-                List.of(new EnvironmentVariable("APP_HOME", "[INSTALLDIR]", EnvironmentMode.SET),
-                        new EnvironmentVariable("PATH", "[INSTALLDIR]bin", EnvironmentMode.APPEND)),
-                List.of(new ExtraItem("conf/app.properties", false, 3, new Upload("extra", "x.properties")),
-                        new ExtraItem("logs", true, 0, null)),
+                        "", new Upload("icon", "app.ico"), ""),
+                        new Shortcut("Help", ShortcutType.URL, "https://example.org/?a=1&b=2", "", "", "", null, "")),
+                List.of(new EnvironmentVariable("APP_HOME", "[INSTALLDIR]", EnvironmentMode.SET, ""),
+                        new EnvironmentVariable("PATH", "[INSTALLDIR]bin", EnvironmentMode.APPEND, "")),
+                List.of(new ExtraItem("conf/app.properties", false, 3, new Upload("extra", "x.properties"), ""),
+                        new ExtraItem("logs", true, 0, null, "")),
                 new Dialogs(true, false, new Upload("banner", "b.png"), null, "My license", null), null);
 
         JsonPath job = build(config, Map.of(
@@ -153,7 +155,7 @@ class PackagingTest {
     void buildsInstallerForMachine() throws Exception {
         assumeWixl();
         InstallerConfig config = config(Scope.PER_MACHINE, List.of(),
-                List.of(new EnvironmentVariable("APP_HOME", "[INSTALLDIR]", EnvironmentMode.SET)), List.of(),
+                List.of(new EnvironmentVariable("APP_HOME", "[INSTALLDIR]", EnvironmentMode.SET, "")), List.of(),
                 new Dialogs(true, false, null, null, "", null), null);
 
         JsonPath job = build(config, Map.of("zip", zip(Map.of("a.txt", "a"))), true);
@@ -175,8 +177,8 @@ class PackagingTest {
     @CsvSource({ "PER_USER,LocalAppDataFolder", "PER_MACHINE,ProgramFilesFolder" })
     void buildsX86InstallerIfDesired(Scope scope, String folder) throws Exception {
         assumeWixl();
-        InstallerConfig config = new InstallerConfig("My App", "Acme", "1.2.3", TestConfigs.UPGRADE_CODE, scope,
-                Arch.X86, UserLocation.LOCAL, "", "", "", "", null, null, null, null, null, null, null, null, null, null);
+        InstallerConfig config = TestConfigs.with(TestConfigs.with(
+                config(scope, List.of(), List.of(), List.of(), null, null), "arch", Arch.X86), "subdirectory", "");
 
         JsonPath job = build(config, Map.of("zip", zip(Map.of("a.txt", "a"))), true);
 
@@ -191,13 +193,13 @@ class PackagingTest {
     void bundleBuildsTheInstaller() throws Exception {
         assumeWixl();
         InstallerConfig config = TestConfigs.withExecutions(config(Scope.PER_MACHINE,
-                List.of(new Shortcut("App", ShortcutType.FILE, "bin/app.exe", "", "", "", new Upload("icon", "app.ico")),
-                        new Shortcut("Help", ShortcutType.URL, "https://example.org/", "", "", "", null)),
-                List.of(new EnvironmentVariable("APP_HOME", "[INSTALLDIR]", EnvironmentMode.SET)),
-                List.of(new ExtraItem("cönf/ä.txt", false, 3, new Upload("extra", "x.txt"))),
+                List.of(new Shortcut("App", ShortcutType.FILE, "bin/app.exe", "", "", "", new Upload("icon", "app.ico"), ""),
+                        new Shortcut("Help", ShortcutType.URL, "https://example.org/", "", "", "", null, "")),
+                List.of(new EnvironmentVariable("APP_HOME", "[INSTALLDIR]", EnvironmentMode.SET, "")),
+                List.of(new ExtraItem("cönf/ä.txt", false, 3, new Upload("extra", "x.txt"), "")),
                 new Dialogs(true, false, new Upload("banner", "b n.png"), new Upload("background", "bg.png"), "",
                         new Upload("license", "l.txt")),
-                null), new Execution("bin/app.exe", "--init", FailureMode.CANCEL, true));
+                null), new Execution("bin/app.exe", "--init", FailureMode.CANCEL, true, ""));
         byte[] license = "My license".getBytes(StandardCharsets.UTF_8);
 
         Path bundle = unpackBundle(run("/api/bundles", config, Map.of(
@@ -246,7 +248,7 @@ class PackagingTest {
     void bundleDoesNotNeedZip() throws Exception {
         assumeWixl();
         InstallerConfig config = config(Scope.PER_USER,
-                List.of(new Shortcut("App", ShortcutType.FILE, "bin/app.exe", "", "", "app.ico", null)), List.of(),
+                List.of(new Shortcut("App", ShortcutType.FILE, "bin/app.exe", "", "", "app.ico", null, "")), List.of(),
                 List.of(), null, null);
 
         JsonPath job = run("/api/bundles", config, Map.of(), false);
@@ -268,9 +270,9 @@ class PackagingTest {
         String special = "\"[INSTALLDIR].\" [1] {y} $(z) <ü> %PATH% & " + "l".repeat(1000);
         InstallerConfig config = TestConfigs.withExecutions(
                 config(scope, List.of(), List.of(), List.of(), new Dialogs(true, false, null, null, "", null), null),
-                new Execution("Python.exe", pip, FailureMode.CANCEL, true),
-                new Execution("b\\python [2].exe", special, FailureMode.CONTINUE, false),
-                new Execution("b/python [2].exe", "", null, false));
+                new Execution("Python.exe", pip, FailureMode.CANCEL, true, ""),
+                new Execution("b\\python [2].exe", special, FailureMode.CONTINUE, false, ""),
+                new Execution("b/python [2].exe", "", null, false, ""));
 
         // The second program has the same content as the first one, so it is a copy that Windows creates.
         JsonPath job = build(config, Map.of("zip", zip(Map.of("python.exe", "p", "b/python [2].exe", "p"))), false);
@@ -295,6 +297,123 @@ class PackagingTest {
         assertTrue(Integer.parseInt(sequence.get("InstallFinalize").get(1)) > 6502);
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = { "PER_USER", "PER_MACHINE" })
+    void userCanLeaveOutFeatures(Scope scope) throws Exception {
+        assumeWixl();
+        Map<String, byte[]> files = Map.of("zip", zip(Map.of("app.exe", "exe", "tools/run.exe", "exe", "tools/a.txt", "same",
+                "tools/sub/b.txt", "same", "docs/c.txt", "same", "docs/license/l.txt", "license")),
+                "extra", new byte[] { 1 }, "font", TestFonts.font("Feature Test"));
+
+        JsonPath job = build(withFeatures(scope, null), files, false);
+
+        assertEquals("SUCCEEDED", job.getString("status"), () -> job.getString("lines.text"));
+        Path msi = download(job, "setup.msi");
+        // Name, the feature above, title, description, position in the tree, level, directory, attributes
+        assertEquals(List.of("Docs|Main|Documentation & Möbel||4|1000||8",
+                "Main||My App|The application itself. It is always installed.|1|1||24",
+                "Tools|Main|Tools|For the console|2|1||8"),
+                table(msi, "Feature").stream().map(row -> String.join("|", row)).sorted().toList());
+
+        Map<String, String> features = table(msi, "FeatureComponents").stream()
+                .collect(Collectors.toMap(row -> row[1], row -> row[0])); // fails if a component has several
+        assertEquals(table(msi, "Component").stream().map(row -> row[0]).collect(Collectors.toSet()), features.keySet());
+        assertEquals(Map.of("app.exe", "Main", "l.txt", "Main", "run.exe", "Tools", "a.txt", "Tools", "c.txt", "Docs",
+                "x.txt", "Docs", "Web.url", "Docs", "feature.ttf", "Docs"),
+                table(msi, "File").stream().collect(Collectors.toMap(row -> row[2].substring(row[2].indexOf('|') + 1),
+                        row -> features.get(row[1]))));
+        // Windows leaves out a copy if the original is not installed, so both must belong to the same feature.
+        assertEquals(List.of("Tools"), table(msi, "DuplicateFile").stream().filter(row -> row[3].contains("b.txt"))
+                .map(row -> features.get(row[1])).toList());
+        assertEquals(1, table(msi, "DuplicateFile").size());
+        assertEquals(List.of("App:Main", "Help:Docs", "Web:Docs"), table(msi, "Shortcut").stream()
+                .map(row -> row[2].substring(row[2].indexOf('|') + 1) + ":" + features.get(row[3])).sorted().toList());
+        assertEquals(List.of("[~];[INSTALLDIR]:Main", "[~];[INSTALLDIR]tools:Tools"), table(msi, "Environment").stream()
+                .map(row -> row[2] + ":" + features.get(row[3])).sorted().toList());
+
+        // Every feature removes the directories that it has created.
+        String docs = table(msi, "Directory").stream().filter(row -> row[2].endsWith("docs")).findFirst().orElseThrow()[0];
+        assertEquals(List.of("Docs", "Main"), table(msi, "RemoveFile").stream().filter(row -> row[3].equals(docs))
+                .map(row -> features.get(row[1])).sorted().toList());
+
+        Map<String, String> conditions = table(msi, "InstallExecuteSequence").stream()
+                .collect(Collectors.toMap(row -> row[0], row -> row[1]));
+        assertEquals(List.of("NOT Installed", "&Docs = 3 AND NOT (!Docs >= 3)",
+                "(&Tools = 3 AND NOT (!Tools >= 3)) OR (REINSTALL AND !Tools >= 3)"),
+                List.of(conditions.get("Execution1"), conditions.get("Execution2"), conditions.get("Execution3")));
+        assertTrue(table(msi, "Property").stream().noneMatch(row -> row[0].equals("ARPNOMODIFY")));
+    }
+
+    /** With everything that can belong to a feature. */
+    private InstallerConfig withFeatures(Scope scope, Dialogs dialogs) {
+        InstallerConfig config = config(scope,
+                List.of(new Shortcut("App", ShortcutType.FILE, "app.exe", "", "", "", null, ""),
+                        new Shortcut("Help", ShortcutType.FILE, "docs/c.txt", "", "", "", null, "Docs"),
+                        new Shortcut("Web", ShortcutType.URL, "https://example.org/", "", "", "", null, "Docs")),
+                List.of(new EnvironmentVariable("PATH", "[INSTALLDIR]", EnvironmentMode.APPEND, ""),
+                        new EnvironmentVariable("PATH", "[INSTALLDIR]tools", EnvironmentMode.APPEND, "Tools")),
+                List.of(new ExtraItem("x.txt", false, 1, new Upload("extra", "x.txt"), "Docs"),
+                        new ExtraItem("tools/data", true, 0, null, "Tools")),
+                dialogs, null);
+        config = TestConfigs.withExecutions(config, new Execution("app.exe", "", null, false, ""),
+                new Execution("app.exe", "docs", null, false, "Docs"),
+                new Execution("tools/run.exe", "", null, true, "Tools"));
+        config = TestConfigs.withFonts(config,
+                new Font("feature.ttf", 1, new Upload("font", "feature.ttf"), "Docs"));
+        return TestConfigs.withFeatureFolders(TestConfigs.withFeatures(config,
+                new Feature("Tools", "Tools", "For the console", true),
+                new Feature("Docs", "Documentation & Möbel", "", false)),
+                "tools", "Tools", "docs", "Docs", "docs/license", "");
+    }
+
+    /** Windows allows 1600 components for each feature, so large ones are split into parts that the user does not see. */
+    @Test
+    void featuresCanHaveManyComponents() throws Exception {
+        assumeWixl();
+        Map<String, String> files = new LinkedHashMap<>(Map.of("a.txt", "a"));
+        for (int i = 0; i < 1700; i++) {
+            files.put("docs/" + i + "/b.txt", "content " + i);
+        }
+        InstallerConfig config = TestConfigs.withFeatureFolders(TestConfigs.withFeatures(
+                config(Scope.PER_USER, List.of(), List.of(), List.of(), null, null),
+                new Feature("Docs", "Documentation", "", false)), "docs", "Docs");
+
+        JsonPath job = build(config, Map.of("zip", zip(files)), false);
+
+        assertEquals("SUCCEEDED", job.getString("status"), () -> job.getString("lines.text"));
+        Path msi = download(job, "setup.msi");
+        Map<String, Long> components = table(msi, "FeatureComponents").stream()
+                .collect(Collectors.groupingBy(row -> row[0], Collectors.counting()));
+        assertEquals(Set.of("Main", "Docs.1", "Docs.2"), components.keySet());
+        assertTrue(components.values().stream().allMatch(count -> count <= 1000), components.toString());
+        // Display 0 hides them. They have the same level as the feature, attribute 2 lets them follow it, and 16 does not
+        // let users leave them out.
+        assertEquals(List.of("Docs.1|Docs|0|1000|18", "Docs.2|Docs|0|1000|18"), table(msi, "Feature").stream()
+                .filter(row -> row[0].startsWith("Docs."))
+                .map(row -> String.join("|", row[0], row[1], row[4], row[5], row[7])).sorted().toList());
+    }
+
+    @Test
+    void featureChoiceNeedsTheDialog() throws Exception {
+        assumeWixl();
+        InstallerConfig config = TestConfigs.withFeatureFolders(TestConfigs.withFeatures(
+                config(Scope.PER_USER, List.of(), List.of(), List.of(), new Dialogs(true, false, null, null, "", null),
+                        TestConfigs.zip(false, "a.txt", "docs/b.txt")),
+                new Feature("Docs", "Documentation", "", true)), "docs", "Docs");
+        boolean supported = tools.inspectWixl().orElseThrow().featureDialog();
+
+        List<String> fields = given().contentType("application/json").body(json.writeValueAsString(config))
+                .post("/api/validate").then().statusCode(200).extract().path("problems.field");
+
+        assertEquals(supported ? List.of() : List.of("features"), fields);
+        given().contentType("application/json").body(json.writeValueAsString(config))
+                .post("/api/validate?goal=BUNDLE").then().statusCode(200).body("problems.size()", is(0));
+        Path bundle = unpackBundle(run("/api/bundles", config,
+                Map.of("zip", zip(Map.of("a.txt", "a", "docs/b.txt", "b"))), false));
+        assertTrue(Files.isExecutable(bundle.resolve("build-msitools.sh")));
+        assertTrue(Files.readString(bundle.resolve("README.txt")).contains("lets the user select features"));
+    }
+
     /** Windows Installer can only register fonts for all users itself. */
     @ParameterizedTest
     @ValueSource(strings = { "PER_USER", "PER_MACHINE" })
@@ -304,9 +423,9 @@ class PackagingTest {
         byte[] font = TestFonts.font("Tëst [1] $x Bold");
         InstallerConfig config = TestConfigs.withFonts(
                 config(scope, List.of(), List.of(), List.of(), new Dialogs(true, false, null, null, "", null), null),
-                new Font("Tëst$x.ttf", font.length, new Upload("f1", "Tëst$x.ttf")),
-                new Font("other.TTF", font.length, new Upload("f2", "other.TTF")),
-                new Font("z.ttf", 1, new Upload("f3", "z.ttf")));
+                new Font("Tëst$x.ttf", font.length, new Upload("f1", "Tëst$x.ttf"), ""),
+                new Font("other.TTF", font.length, new Upload("f2", "other.TTF"), ""),
+                new Font("z.ttf", 1, new Upload("f3", "z.ttf"), ""));
         Map<String, byte[]> files = Map.of("zip", zipBytes(Map.of("a.txt", new byte[1], "fonts/x.ttf", font)),
                 "f1", font, "f2", font, "f3", TestFonts.font(new TestFonts.Name[0]));
 
@@ -371,7 +490,7 @@ class PackagingTest {
         assumeWixl();
         InstallerConfig config = TestConfigs.withFonts(
                 config(Scope.PER_MACHINE, List.of(), List.of(), List.of(), null, null),
-                new Font("a.ttf", 100, new Upload("f", "a.ttf")));
+                new Font("a.ttf", 100, new Upload("f", "a.ttf"), ""));
 
         JsonPath job = build(config, Map.of("f", TestFonts.font("Test")), false);
 
@@ -382,7 +501,7 @@ class PackagingTest {
     @Test
     void rejectsFilesThatAreNoFonts() throws Exception {
         InstallerConfig config = TestConfigs.withFonts(config(Scope.PER_USER, List.of(), List.of(), List.of(), null, null),
-                new Font("page.ttf", 6, new Upload("f", "page.ttf")));
+                new Font("page.ttf", 6, new Upload("f", "page.ttf"), ""));
 
         JsonPath job = run("/api/bundles", config, Map.of("f", "<html>".getBytes(StandardCharsets.UTF_8)), false);
 
@@ -440,7 +559,7 @@ class PackagingTest {
     void usesTheFileNameOfTheUser() throws Exception {
         assumeWixl();
         InstallerConfig config = TestConfigs.withFileName(config(Scope.PER_USER, List.of(),
-                List.of(new EnvironmentVariable("APP_HOME", "x", EnvironmentMode.SET)), List.of(), null, null),
+                List.of(new EnvironmentVariable("APP_HOME", "x", EnvironmentMode.SET, "")), List.of(), null, null),
                 "Möbel $HOME `x`.msi");
         String name = "Möbel $HOME `x`";
         Map<String, byte[]> files = Map.of("zip", zip(Map.of("a.txt", "a")));
@@ -477,9 +596,9 @@ class PackagingTest {
     void createsIconsFromImages() throws Exception {
         assumeWixl();
         InstallerConfig config = config(Scope.PER_USER,
-                List.of(new Shortcut("Upload", ShortcutType.FILE, "app.exe", "", "", "", new Upload("icon", "Lo go.png")),
-                        new Shortcut("Package", ShortcutType.FILE, "app.exe", "", "", "z/Copy.PNG", null),
-                        new Shortcut("Icon", ShortcutType.FILE, "app.exe", "", "", "", new Upload("ico", "i.ico"))),
+                List.of(new Shortcut("Upload", ShortcutType.FILE, "app.exe", "", "", "", new Upload("icon", "Lo go.png"), ""),
+                        new Shortcut("Package", ShortcutType.FILE, "app.exe", "", "", "z/Copy.PNG", null, ""),
+                        new Shortcut("Icon", ShortcutType.FILE, "app.exe", "", "", "", new Upload("ico", "i.ico"), "")),
                 List.of(), List.of(), null, null);
         byte[] ico = { 0, 0, 1, 0, 0, 0 };
         // The second image is only stored under the name of the first one.
@@ -511,8 +630,8 @@ class PackagingTest {
     void applicationHasAnIcon(String upload, String path, String source) throws Exception {
         assumeWixl();
         InstallerConfig config = TestConfigs.withIcon(config(Scope.PER_USER,
-                List.of(new Shortcut("Default", ShortcutType.FILE, "app.exe", "", "", "", null),
-                        new Shortcut("Icon", ShortcutType.FILE, "app.exe", "", "", "", new Upload("ico", "i.ico"))),
+                List.of(new Shortcut("Default", ShortcutType.FILE, "app.exe", "", "", "", null, ""),
+                        new Shortcut("Icon", ShortcutType.FILE, "app.exe", "", "", "", new Upload("ico", "i.ico"), "")),
                 List.of(), List.of(), null, null), path, upload == null ? null : new Upload("icon", upload));
         byte[] ico = { 0, 0, 1, 0, 0, 0 };
 
@@ -537,8 +656,8 @@ class PackagingTest {
     void storesIdenticalFilesOnce() throws Exception {
         assumeWixl();
         InstallerConfig config = TestConfigs.with(config(Scope.PER_USER,
-                List.of(new Shortcut("App", ShortcutType.FILE, "b/copy.exe", "", "", "z/copy.ico", null)), List.of(),
-                List.of(new ExtraItem("extra/x.txt", false, 4, new Upload("extra", "x.txt"))), null, null),
+                List.of(new Shortcut("App", ShortcutType.FILE, "b/copy.exe", "", "", "z/copy.ico", null, "")), List.of(),
+                List.of(new ExtraItem("extra/x.txt", false, 4, new Upload("extra", "x.txt"), "")), null, null),
                 new Packaging(Duplicates.ONCE, null, false, false));
         byte[] zip = zip(Map.of("a/app.exe", "same", "b/copy.exe", "same", "b/other.txt", "other", "empty1", "",
                 "empty2", "", "a/app.ico", "icon", "z/copy.ico", "icon"));
@@ -665,7 +784,8 @@ class PackagingTest {
     void acceptsConfigurationsWithoutNewSettings() {
         given().contentType("application/json").body("{\"packaging\":{\"cabinets\":\"AUTO\"}}")
                 .post("/api/configuration").then().statusCode(200).body("packaging.stripDebug", is(false))
-                .body("packaging.duplicates", is("ONCE"));
+                .body("packaging.duplicates", is("ONCE")).body("features.size()", is(0))
+                .body("featureFolders.size()", is(0));
     }
 
     @Test
@@ -723,7 +843,7 @@ class PackagingTest {
     @Test
     void failedBuildOnlyOffersLogs() throws Exception {
         InstallerConfig config = config(Scope.PER_USER,
-                List.of(new Shortcut("App", ShortcutType.FILE, "missing.exe", "", "", "", null)), List.of(), List.of(),
+                List.of(new Shortcut("App", ShortcutType.FILE, "missing.exe", "", "", "", null, "")), List.of(), List.of(),
                 null, null);
 
         JsonPath job = build(config, Map.of("zip", zip(Map.of("a.txt", "a"))), false);
@@ -740,7 +860,7 @@ class PackagingTest {
         List<ExtraItem> extras = new java.util.ArrayList<>();
         Map<String, byte[]> files = new LinkedHashMap<>();
         for (int i = 0; i < 1500; i++) {
-            extras.add(new ExtraItem("d/" + i + ".txt", false, 1, new Upload("u" + i, i + ".txt")));
+            extras.add(new ExtraItem("d/" + i + ".txt", false, 1, new Upload("u" + i, i + ".txt"), ""));
             files.put("u" + i, new byte[] { 1 });
         }
 
@@ -774,12 +894,7 @@ class PackagingTest {
 
     protected JsonPath run(String url, InstallerConfig config, Map<String, byte[]> files, boolean stripRoot)
             throws Exception {
-        InstallerConfig complete = new InstallerConfig(config.name(), config.manufacturer(), config.version(),
-                config.upgradeCode(), config.scope(), config.arch(), config.userLocation(), config.subdirectory(),
-                config.startMenuFolder(), config.fileName(), config.iconPath(), config.iconUpload(), config.shortcuts(),
-                config.environment(), config.extras(), config.fonts(), config.executions(), config.cleanup(), config.dialogs(),
-                config.packaging(),
-                new Zip("app.zip", stripRoot, List.of()));
+        InstallerConfig complete = TestConfigs.with(config, "zip", new Zip("app.zip", stripRoot, List.of()));
         var request = given().multiPart("config", "config.json", json.writeValueAsBytes(complete), "application/json");
         files.forEach((key, content) -> request.multiPart(key, key, content));
         String id = request.post(url).then().statusCode(200).extract().path("id");

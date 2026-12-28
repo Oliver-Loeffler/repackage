@@ -228,7 +228,7 @@ class CancelTest {
     /** With one file in the field "app". */
     static byte[] configWithFile(JsonMapper json, int size) {
         return json.writeValueAsBytes(TestConfigs.with(config(Scope.PER_USER, List.of(), List.of(),
-                List.of(new ExtraItem("bin/app.exe", false, size, new Upload("app", "app.exe"))), null, null),
+                List.of(new ExtraItem("bin/app.exe", false, size, new Upload("app", "app.exe"), "")), null, null),
                 new Packaging(null, null, false, true)));
     }
 

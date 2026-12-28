@@ -52,7 +52,7 @@ class InterruptibleTest {
     @Test
     void stopsToCompareUploads() throws Exception {
         InstallerConfig config = TestConfigs.config(Scope.PER_USER, List.of(), List.of(),
-                List.of(new ExtraItem("large", false, SIZE, new Upload("key", "large"))), null, null);
+                List.of(new ExtraItem("large", false, SIZE, new Upload("key", "large"), "")), null, null);
         Path target = Files.createDirectory(directory.resolve("payload"));
 
         assertStops(() -> {

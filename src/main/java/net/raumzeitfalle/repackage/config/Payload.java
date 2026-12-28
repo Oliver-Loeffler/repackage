@@ -4,10 +4,15 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Collection;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 import java.util.TreeMap;
+import java.util.TreeSet;
 import java.util.stream.Stream;
 
 import net.raumzeitfalle.repackage.config.InstallerConfig.ExtraItem;
@@ -39,19 +44,33 @@ public final class Payload {
         }
     }
 
-    public record PayloadFile(String path, long size, Source source) {
+    /** @param feature the ID of the feature that installs the file, or an empty text if it is always installed */
+    public record PayloadFile(String path, long size, Source source, String feature) {
         public String name() {
             return path.substring(path.lastIndexOf('/') + 1);
         }
 
         public String directory() {
-            int slash = path.lastIndexOf('/');
-            return slash < 0 ? "" : path.substring(0, slash);
+            return parent(path);
         }
+    }
+
+    /**
+     * @param features those that install something in this directory or below it, with an empty text for what is always
+     *        installed
+     * @param createdBy the one of them that has to create the directory, because none of its files does that; null if this
+     *        is not necessary
+     */
+    public record PayloadDirectory(String path, Set<String> features, String createdBy) {
     }
 
     private final TreeMap<String, PayloadFile> files = new TreeMap<>();
     private final TreeMap<String, String> directories = new TreeMap<>();
+    /** The features of the folders in the ZIP file that are assigned to one. */
+    private final Map<String, String> zipFeatures = new HashMap<>();
+    private final Set<String> zipDirectories = new HashSet<>();
+    /** The features of the additional directories. */
+    private final Map<String, String> extraDirectories = new HashMap<>();
     private final TreeMap<String, PayloadFile> fonts = new TreeMap<>();
     private final List<Problem> problems = new ArrayList<>();
 
@@ -61,6 +80,8 @@ public final class Payload {
     /** Items that cannot be installed are left out and reported by {@link #problems()}. */
     public static Payload of(InstallerConfig config) {
         Payload payload = new Payload();
+        config.featureFolders().forEach(
+                folder -> payload.zipFeatures.put(key(WindowsPath.normalize(folder.path())), folder.feature()));
         payload.addZip(config.zip().entries(), config.zip().stripRoot());
         payload.addExtras(config.extras());
         payload.addFonts(config.fonts());
@@ -75,6 +96,9 @@ public final class Payload {
         Payload payload = new Payload();
         payload.files.putAll(files);
         payload.directories.putAll(directories);
+        payload.zipFeatures.putAll(zipFeatures);
+        payload.zipDirectories.addAll(zipDirectories);
+        payload.extraDirectories.putAll(extraDirectories);
         payload.fonts.putAll(fonts);
         payload.problems.addAll(problems);
         paths.forEach(path -> payload.files.remove(key(path)));
@@ -104,8 +128,47 @@ public final class Payload {
     }
 
     /** All directories including the implicit ones, parents first. */
-    public Collection<String> directories() {
-        return directories.values();
+    public List<PayloadDirectory> directories() {
+        Map<String, Set<String>> features = new HashMap<>();
+        files.values().forEach(file -> addFeature(features, file.directory(), file.feature()));
+        List<PayloadDirectory> result = new ArrayList<>();
+        for (var directory : directories.descendingMap().entrySet()) { // subdirectories first
+            String key = directory.getKey();
+            Set<String> contents = features.computeIfAbsent(key, k -> new TreeSet<>());
+            String feature = extraDirectories.getOrDefault(key, zipFeature(key));
+            // An additional directory must also exist if its contents belong to other features that are not installed.
+            boolean create = contents.isEmpty()
+                    || extraDirectories.containsKey(key) && !contents.contains("") && !contents.contains(feature);
+            if (create) {
+                addFeature(features, key, feature);
+            }
+            result.add(new PayloadDirectory(directory.getValue(), contents, create ? feature : null));
+        }
+        return result.reversed();
+    }
+
+    private static void addFeature(Map<String, Set<String>> features, String directory, String feature) {
+        for (String path = key(directory); !path.isEmpty(); path = parent(path)) {
+            if (!features.computeIfAbsent(path, p -> new TreeSet<>()).add(feature)) {
+                return; // then the directories above have it as well
+            }
+        }
+    }
+
+    /** Whether the ZIP file has this folder, or files in it. */
+    public boolean hasZipDirectory(String path) {
+        return zipDirectories.contains(key(WindowsPath.normalize(path)));
+    }
+
+    /** The feature of a directory from the ZIP file. The entry for the nearest directory counts. */
+    private String zipFeature(String directory) {
+        for (String path = key(directory); !path.isEmpty(); path = parent(path)) {
+            String feature = zipFeatures.get(path);
+            if (feature != null) {
+                return feature;
+            }
+        }
+        return "";
     }
 
     public List<Problem> problems() {
@@ -151,14 +214,15 @@ public final class Payload {
             } else if (isDirectory(entry)) {
                 addDirectory(path);
             } else {
-                PayloadFile previous = addFile(
-                        new PayloadFile(path, entry.size(), new Source.FromZip(entry.path())));
+                PayloadFile previous = addFile(new PayloadFile(path, entry.size(), new Source.FromZip(entry.path()),
+                        zipFeature(parent(path))));
                 if (previous != null) {
                     problems.add(new Problem("zip", "\"" + previous.path() + "\" and \"" + path
                             + "\" are the same file on Windows"));
                 }
             }
         }
+        zipDirectories.addAll(directories.keySet());
     }
 
     private void addExtras(List<ExtraItem> extras) {
@@ -172,10 +236,12 @@ public final class Payload {
             String path = WindowsPath.normalize(extra.path());
             if (extra.directory()) {
                 addDirectory(path);
+                extraDirectories.put(key(path), extra.feature());
                 continue;
             }
             String uploadKey = extra.upload() == null ? "" : extra.upload().key();
-            PayloadFile previous = addFile(new PayloadFile(path, extra.size(), new Source.FromUpload(uploadKey)));
+            PayloadFile previous = addFile(
+                    new PayloadFile(path, extra.size(), new Source.FromUpload(uploadKey), extra.feature()));
             if (previous != null && previous.source() instanceof Source.FromUpload) {
                 problems.add(new Problem("extras[" + i + "].path", "\"" + path + "\" is added more than once"));
             }
@@ -192,7 +258,7 @@ public final class Payload {
             }
             String uploadKey = font.upload() == null ? "" : font.upload().key();
             if (problem.isEmpty() && this.fonts.putIfAbsent(key(name),
-                    new PayloadFile(name, font.size(), new Source.FromUpload(uploadKey))) != null) {
+                    new PayloadFile(name, font.size(), new Source.FromUpload(uploadKey), font.feature())) != null) {
                 problem = Optional.of("\"" + name + "\" is added more than once");
             }
             String field = "fonts[" + i + "]";
@@ -208,7 +274,8 @@ public final class Payload {
             }
             byte[] content = ("[InternetShortcut]\r\nURL=" + asciiUrl(shortcut.target()) + "\r\n")
                     .getBytes(StandardCharsets.UTF_8);
-            if (addFile(new PayloadFile(linkPath(shortcut), content.length, new Source.Generated(content))) != null) {
+            if (addFile(new PayloadFile(linkPath(shortcut), content.length, new Source.Generated(content),
+                    shortcut.feature())) != null) {
                 problems.add(new Problem("shortcuts[" + i + "].name",
                         "the file \"" + linkPath(shortcut) + "\" for this link already exists"));
             }
@@ -257,6 +324,11 @@ public final class Payload {
             directories.putIfAbsent(key(path.substring(0, slash)), path.substring(0, slash));
         }
         directories.putIfAbsent(key(path), path);
+    }
+
+    private static String parent(String path) {
+        int slash = path.lastIndexOf('/');
+        return slash < 0 ? "" : path.substring(0, slash);
     }
 
     static String key(String path) {

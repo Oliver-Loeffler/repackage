@@ -93,7 +93,7 @@ msi=setup.msi
 For an MSI with the bug it prints `BrowseDlg OK`. Buttons that are always disabled, like *Back* on the first page, are
 left out on purpose.
 
-- The tests of Repackage do the same check for the dialogs with and without a license and folder selection
+- The tests of Repackage do the same check for the dialogs with and without a license, folder and feature selection
   (`PackagingTest.assertButtonsWork`). It runs with the `wixl` of the system and with the one of
   `scripts/build-msitools.sh`, if that exists.
 - `scripts/build-msitools.sh` builds a fixed revision for this reason. Before `REF` is changed there, build the new one

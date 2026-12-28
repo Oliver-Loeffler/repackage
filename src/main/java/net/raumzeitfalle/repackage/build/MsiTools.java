@@ -52,9 +52,10 @@ public class MsiTools {
 
     /**
      * @param directoryDialog whether this wixl has the dialogs to choose the installation directory
+     * @param featureDialog whether it has the one to select features
      * @param severalCabinets whether it can distribute the files over several cabinets, and store these outside of the MSI
      */
-    public record Wixl(String version, boolean directoryDialog, boolean severalCabinets) {
+    public record Wixl(String version, boolean directoryDialog, boolean featureDialog, boolean severalCabinets) {
     }
 
     private record CachedWixl(Path file, FileTime modified, Wixl wixl) {
@@ -112,6 +113,7 @@ public class MsiTools {
                 Path dialogs = file.getParent().resolveSibling("share").resolve("wixl-" + version).resolve("ext/ui");
                 cached = new CachedWixl(file, modified,
                         new Wixl(version, Files.exists(dialogs.resolve("WixUI_InstallDir.wxs")),
+                                Files.exists(dialogs.resolve("CustomizeDlg.wxs")),
                                 writesSeveralCabinets(file)));
                 cache = cached;
             }
@@ -155,6 +157,10 @@ public class MsiTools {
         if (config.dialogs().choosesDirectory() && !wixl.directoryDialog()) {
             problems.add(new Problem("dialogs.directoryChoice",
                     "wixl " + wixl.version() + " does not have this dialog" + solution));
+        }
+        if (config.choosesFeatures() && !wixl.featureDialog()) {
+            problems.add(new Problem("features", "wixl " + wixl.version() + " does not have the dialog to select them"
+                    + solution + ", or turn off the setup wizard"));
         }
         if (!wixl.severalCabinets()) {
             if (config.packaging().cabinets() == Cabinets.SEPARATE) {

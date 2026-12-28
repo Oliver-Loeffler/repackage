@@ -8,14 +8,19 @@ import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 import net.raumzeitfalle.repackage.config.InstallerConfig.Cleanup;
+import net.raumzeitfalle.repackage.config.InstallerConfig.EnvironmentMode;
 import net.raumzeitfalle.repackage.config.InstallerConfig.EnvironmentVariable;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Execution;
 import net.raumzeitfalle.repackage.config.InstallerConfig.ExtraItem;
+import net.raumzeitfalle.repackage.config.InstallerConfig.Feature;
+import net.raumzeitfalle.repackage.config.InstallerConfig.FeatureField;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Scope;
 import net.raumzeitfalle.repackage.config.InstallerConfig.Shortcut;
 import net.raumzeitfalle.repackage.config.InstallerConfig.ShortcutType;
+import net.raumzeitfalle.repackage.config.Payload.PayloadFile;
 
 /** Checks whether an installer can be built from a configuration. */
 public final class ConfigValidator {
@@ -26,6 +31,11 @@ public final class ConfigValidator {
     private static final Pattern VARIABLE_NAME = Pattern.compile("[A-Za-z_][A-Za-z0-9_.()-]*");
     private static final Pattern CONTROL = Pattern.compile("[\\p{Cc}\\x{FFFE}\\x{FFFF}\\p{Cs}]");
     private static final Set<String> URL_SCHEMES = Set.of("http", "https", "mailto");
+
+    /** The MSI allows 38 characters and dots. The generator needs both for the parts of large features. */
+    private static final Pattern FEATURE_ID = Pattern.compile("[A-Za-z_][A-Za-z0-9_]{0,29}");
+    /** The first one means all features in a command line, the others are for everything that is always installed. */
+    private static final Pattern RESERVED_FEATURE_ID = Pattern.compile("(?i)all|main\\d*");
 
     /** The range of the sequence numbers in the MSI that is free for them. */
     private static final int MAX_EXECUTIONS = 99;
@@ -56,6 +66,8 @@ public final class ConfigValidator {
         validator.checkExtras();
         validator.checkExecutions();
         validator.checkCleanup();
+        validator.checkFeatures();
+        validator.checkFeatureFolders();
         validator.problems.addAll(payload.problems());
         if (payload.isEmpty() && !zipOptional) {
             validator.add("zip", "there are no files to install, select a ZIP file");
@@ -123,6 +135,7 @@ public final class ConfigValidator {
                 checkUrl(field + "target", shortcut.target());
             } else {
                 checkInstalledFile(field + "target", shortcut.target());
+                checkSameFeature(field, shortcut.target(), shortcut.feature());
                 if (!shortcut.arguments().isEmpty() && checkText(field + "arguments", shortcut.arguments(), 255)) {
                     addIfPresent(field + "arguments", FormattedText.problem(shortcut.arguments()));
                 }
@@ -160,20 +173,85 @@ public final class ConfigValidator {
         }
     }
 
-    private void checkEnvironment() {
+    /** Something that is installed must not need a file that the user has left out. */
+    private void checkSameFeature(String field, String path, String selected) {
+        String needed = payload.file(path).map(PayloadFile::feature).orElse("");
+        if (!needed.isEmpty() && !needed.equals(selected)) {
+            String name = config.features().stream().filter(feature -> feature.id().equals(needed)).map(Feature::name)
+                    .findFirst().orElse(needed);
+            add(field + "feature", "needs the feature \"" + name + "\", because \"" + path + "\" is only installed with it");
+        }
+    }
+
+    private void checkFeatures() {
+        Set<String> used = config.featureFields().stream().map(FeatureField::feature).collect(Collectors.toSet());
         Set<String> names = new HashSet<>();
+        Set<String> ids = new HashSet<>();
+        for (int i = 0; i < config.features().size(); i++) {
+            Feature feature = config.features().get(i);
+            String field = "features[" + i + "].";
+            if (checkText(field + "name", feature.name(), 64) && !names.add(feature.name().toLowerCase(Locale.ROOT))) {
+                add(field + "name", "there is another feature with this name");
+            }
+            if (!feature.description().isEmpty()) {
+                checkText(field + "description", feature.description(), 255);
+            }
+            if (feature.name().isEmpty() && feature.id().isEmpty()) {
+                continue; // the front end creates the ID from the name
+            }
+            if (!FEATURE_ID.matcher(feature.id()).matches()) {
+                add(field + "id", "must have up to 30 letters, digits and underscores, and must not start with a digit");
+            } else if (RESERVED_FEATURE_ID.matcher(feature.id()).matches()) {
+                add(field + "id", "\"" + feature.id() + "\" has a special meaning, use another ID");
+            } else if (!ids.add(feature.id().toLowerCase(Locale.ROOT))) {
+                add(field + "id", "there is another feature with this ID");
+            } else if (!used.contains(feature.id())) {
+                add(field + "name", "nothing belongs to this feature, select it for a folder of the ZIP file or another element");
+            }
+        }
+        Set<String> known = config.features().stream().map(Feature::id).collect(Collectors.toSet());
+        for (FeatureField field : config.featureFields()) {
+            if (!field.feature().isEmpty() && !known.contains(field.feature())) {
+                add(field.field(), "there is no feature with the ID \"" + field.feature() + "\"");
+            }
+        }
+    }
+
+    private void checkFeatureFolders() {
+        Set<String> paths = new HashSet<>();
+        for (int i = 0; i < config.featureFolders().size(); i++) {
+            String path = config.featureFolders().get(i).path();
+            String field = "featureFolders[" + i + "].path";
+            Optional<String> problem = WindowsPath.problemWithPath(path);
+            if (problem.isPresent()) {
+                addIfPresent(field, problem);
+            } else if (!paths.add(Payload.key(WindowsPath.normalize(path)))) {
+                add(field, "there is another entry for this folder");
+            } else if (!payload.hasZipDirectory(path) && !zipOptional) {
+                add(field, "\"" + path + "\" is not a folder of the ZIP file");
+            }
+        }
+    }
+
+    private void checkEnvironment() {
         for (int i = 0; i < config.environment().size(); i++) {
             EnvironmentVariable variable = config.environment().get(i);
             String field = "environment[" + i + "].";
             if (!VARIABLE_NAME.matcher(variable.name()).matches()) {
                 add(field + "name", "must start with a letter and must not contain spaces or special characters");
-            } else if (!names.add(variable.name().toUpperCase(Locale.ROOT))) {
+            } else if (config.environment().subList(0, i).stream().anyMatch(other -> collide(other, variable))) {
                 add(field + "name", "there is another variable with this name");
             }
             if (checkText(field + "value", variable.value(), 4096)) {
                 addIfPresent(field + "value", FormattedText.problem(variable.value()));
             }
         }
+    }
+
+    /** Several features can add something to the same list, for example to PATH. */
+    private static boolean collide(EnvironmentVariable one, EnvironmentVariable other) {
+        return one.name().equalsIgnoreCase(other.name()) && (one.feature().equals(other.feature())
+                || one.mode() == EnvironmentMode.SET || other.mode() == EnvironmentMode.SET);
     }
 
     private void checkExtras() {
@@ -230,6 +308,7 @@ public final class ConfigValidator {
                 addIfPresent(field + "program", WindowsPath.problemWithPath(program));
             } else {
                 checkInstalledFile(field + "program", program);
+                checkSameFeature(field, program, execution.feature());
             }
             if (!execution.arguments().isEmpty() && checkText(field + "arguments", execution.arguments(), 4096)) {
                 addIfPresent(field + "arguments", FormattedText.problem(execution.arguments()));

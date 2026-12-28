@@ -13,7 +13,8 @@ const DOCUMENTS = /\.(chm|pdf|html?|txt|md|rtf|docx?)$/i;
 
 /**
  * The parts of the configuration that are not plain input fields. Selected files are File objects in here; a "fileName"
- * without a "file" comes from an opened configuration, and the user has to select that file again.
+ * without a "file" comes from an opened configuration, and the user has to select that file again. A "feature" is one of the
+ * objects in the list of features, so that nothing loses its feature if the name or the ID changes.
  */
 const emptyState = () => ({
   application: { iconPath: '', icon: null },
@@ -24,6 +25,8 @@ const emptyState = () => ({
   fonts: [],
   executions: [],
   cleanup: [],
+  features: [],
+  featureFolders: [],
   banner: null,
   background: null,
   licenseFile: null,
@@ -55,17 +58,35 @@ function commonRoot() {
   return root;
 }
 
+/** The entries of the ZIP as they are installed. */
+function installedEntries() {
+  const skip = $('strip-root').checked && commonRoot() !== null ? 1 : 0;
+  return state.zip.entries.map(({ path }) => ({ directory: isDirectory(path), parts: segments(path).slice(skip) }));
+}
+
 /** The files of the ZIP by lower case path, as they are installed. */
 function zipFiles() {
-  const skip = $('strip-root').checked && commonRoot() !== null ? 1 : 0;
   const files = new Map();
-  for (const { path } of state.zip.entries) {
-    if (!isDirectory(path)) {
-      const installed = segments(path).slice(skip).join('/');
-      files.set(installed.toLowerCase(), installed);
-    }
+  for (const { parts } of installedEntries().filter(entry => !entry.directory)) {
+    const installed = parts.join('/');
+    files.set(installed.toLowerCase(), installed);
   }
   return files;
+}
+
+/** The folders of the ZIP by lower case path, also those that only exist as a part of other paths. */
+function zipFolders() {
+  const folders = new Map();
+  for (const { directory, parts } of installedEntries()) {
+    for (let length = directory ? parts.length : parts.length - 1; length > 0; length--) {
+      const path = parts.slice(0, length).join('/');
+      if (folders.has(path.toLowerCase())) {
+        break; // then the folders above are there as well
+      }
+      folders.set(path.toLowerCase(), path);
+    }
+  }
+  return folders;
 }
 
 /* ZIP file */
@@ -81,6 +102,11 @@ function renderZip() {
   $('strip-root-name').textContent = root ?? '';
   renderSuggestions();
   renderExtraStates();
+  const depth = path => segments(path).length;
+  const { compare } = new Intl.Collator();
+  $('zip-folders').replaceChildren(...[...zipFolders().values()].sort((a, b) => depth(a) - depth(b) || compare(a, b))
+    .slice(0, 2000).map(path => new Option('', path)));
+  renderFolderContents();
 }
 
 function renderSuggestions() {
@@ -197,12 +223,144 @@ function iconInput(item, field, placeholder) {
   return element;
 }
 
+/* Features */
+
+/** The lists with things that can belong to a feature. */
+const FEATURE_LISTS = ['shortcuts', 'environment', 'extras', 'fonts', 'executions', 'featureFolders'];
+
+const featureOptions = () => [new Option('Always installed'),
+  ...state.features.map((feature, i) => new Option(feature.name || `Feature ${i + 1}`))];
+
+/** An ID for the MSI, for example "OnlineHelp" for "Online help". The ConfigValidator in the back end has the same rules. */
+function featureId(name) {
+  const words = name.normalize('NFD').replace(/\p{M}/gu, '').split(/[^A-Za-z0-9]+/).filter(word => word);
+  let id = words.map(word => word[0].toUpperCase() + word.slice(1)).join('');
+  if (!/^[A-Z]/.test(id) || /^(all|main\d*)$/i.test(id)) {
+    id = `Feature${id}`;
+  }
+  id = id.slice(0, 25);
+  const used = state.features.map(feature => feature.id.toLowerCase());
+  let result = id;
+  for (let i = 2; used.includes(result.toLowerCase()); i++) {
+    result = `${id}_${i}`;
+  }
+  return result;
+}
+
+function renderFeatures() {
+  $('features').hidden = state.features.length === 0;
+  $('features').tBodies[0].replaceChildren(...state.features.map((item, i) => {
+    const row = clone('feature-row');
+    bind(row, item, `features[${i}]`);
+    row.querySelector('[data-key=name]').addEventListener('change', () => {
+      if (!item.id && item.name.trim()) {
+        const id = row.querySelector('[data-key=id]');
+        id.value = item.id = featureId(item.name);
+        clearProblem(id);
+      }
+      renderFeatureOptions();
+    });
+    removeButton(row, state.features, item, () => {
+      state.featureFolders = state.featureFolders.filter(folder => folder.feature !== item);
+      FEATURE_LISTS.flatMap(list => state[list]).filter(other => other.feature === item)
+        .forEach(other => { other.feature = null; });
+      renderFeatures();
+      renderAssignments();
+    });
+    return row;
+  }));
+}
+
+/** Updates the existing comboboxes after a feature was added or has got another name. */
+function renderFeatureOptions() {
+  document.body.classList.toggle('has-features', state.features.length > 0);
+  $('add-feature-folder').disabled = state.features.length === 0;
+  document.querySelectorAll('[data-key=feature]').forEach(select => {
+    const { selectedIndex } = select;
+    select.replaceChildren(...featureOptions());
+    select.selectedIndex = selectedIndex;
+  });
+  document.querySelectorAll('[data-all]').forEach(select => {
+    const all = document.createElement('optgroup');
+    all.label = select.dataset.all === 'fonts' ? 'For all fonts' : 'For all files';
+    all.append(...featureOptions());
+    select.replaceChildren(new Option('Feature'), all);
+  });
+}
+
+/** Shows everything that can belong to a feature. */
+function renderAssignments() {
+  renderFeatureOptions();
+  renderShortcuts();
+  renderVariables();
+  renderExtras();
+  renderFonts();
+  renderExecutions();
+  renderFeatureFolders();
+}
+
+// A folder can add many files or fonts at once.
+document.querySelectorAll('[data-all]').forEach(select => select.addEventListener('input', () => {
+  const feature = state.features[select.selectedIndex - 2] ?? null;
+  state[select.dataset.all].forEach(item => { item.feature = feature; });
+  clearProblems();
+  renderAssignments();
+}));
+
+$('add-feature').addEventListener('click', () => {
+  state.features.push({ id: '', name: '', description: '', selected: true });
+  renderFeatures();
+  renderFeatureOptions();
+  $('features').tBodies[0].lastElementChild.querySelector('input').focus();
+});
+
+function renderFeatureFolders() {
+  $('feature-folders').hidden = state.featureFolders.length === 0;
+  $('feature-folders').tBodies[0].replaceChildren(...state.featureFolders.map((item, i) => {
+    const row = clone('feature-folder-row');
+    bind(row, item, `featureFolders[${i}]`);
+    row.querySelector('[data-key=path]').addEventListener('change', renderFolderContents);
+    removeButton(row, state.featureFolders, item, renderFeatureFolders);
+    return row;
+  }));
+  renderFolderContents();
+}
+
+/** Shows how many files belong to each entry. The one for the nearest folder counts, like in Payload.zipFeature. */
+function renderFolderContents() {
+  const keys = state.featureFolders.map(item => normalize(item.path).toLowerCase());
+  const counts = new Map(keys.map(key => [key, 0]));
+  for (let path of keys.length > 0 ? zipFiles().keys() : []) {
+    do {
+      path = path.slice(0, Math.max(0, path.lastIndexOf('/')));
+    } while (path && !counts.has(path));
+    counts.set(path, (counts.get(path) ?? 0) + 1);
+  }
+  const folders = keys.length > 0 ? zipFolders() : new Map();
+  [...$('feature-folders').tBodies[0].rows].forEach((row, i) => {
+    row.querySelector('[data-role=files]').textContent = !keys[i] || state.zip.entries.length === 0 ? ''
+      : folders.has(keys[i]) ? count(counts.get(keys[i]), 'file') : 'Not in the ZIP';
+  });
+}
+
+$('add-feature-folder').addEventListener('click', () => {
+  state.featureFolders.push({ path: '', feature: state.features[0] });
+  renderFeatureFolders();
+  $('feature-folders').tBodies[0].lastElementChild.querySelector('input').focus();
+});
+
 /* Lists: start menu, environment variables, additional files */
 
 /** Connects the inputs with a data-key to the properties of the item. */
 function bind(element, item, field) {
   element.querySelectorAll('[data-key]').forEach(input => {
     input.dataset.field = `${field}.${input.dataset.key}`;
+    if (input.dataset.key === 'feature') {
+      input.replaceChildren(...featureOptions());
+      input.selectedIndex = state.features.indexOf(item.feature) + 1;
+      input.addEventListener('input', () => { item.feature = state.features[input.selectedIndex - 1] ?? null; });
+      return;
+    }
     const property = input.type === 'checkbox' ? 'checked' : 'value';
     input[property] = item[input.dataset.key] ?? '';
     input.addEventListener('input', () => { item[input.dataset.key] = input[property]; });
@@ -369,6 +527,7 @@ function renderFonts() {
   $('fonts').hidden = state.fonts.length === 0;
   $('fonts').querySelector('tbody').replaceChildren(...state.fonts.map((item, i) => {
     const row = clone('font-row');
+    bind(row, item, `fonts[${i}]`);
     const name = row.querySelector('[data-role=name]');
     name.textContent = name.title = item.fileName;
     name.dataset.field = `fonts[${i}]`;
@@ -565,22 +724,26 @@ function collect() {
     uploads.set(key, item.file);
     return { key, fileName: item.fileName };
   };
+  const feature = item => item.feature?.id ?? '';
   const config = Object.fromEntries(TEXT_FIELDS.map(id => [id, $(id).value]));
   Object.assign(config, {
     scope: scope(),
     iconPath: state.application.iconPath,
     iconUpload: upload(state.application.icon),
-    environment: state.environment,
-    shortcuts: state.shortcuts.map(({ icon, ...shortcut }) => ({ ...shortcut, iconUpload: upload(icon) })),
+    environment: state.environment.map(item => ({ ...item, feature: feature(item) })),
+    shortcuts: state.shortcuts.map(({ icon, ...item }) => ({ ...item, iconUpload: upload(icon), feature: feature(item) })),
     extras: state.extras.map(item => ({
       path: item.path,
       directory: item.directory,
       size: item.size,
       upload: item.directory ? null : upload(item),
+      feature: feature(item),
     })),
-    fonts: state.fonts.map(item => ({ fileName: item.fileName, size: item.size, upload: upload(item) })),
-    executions: state.executions,
+    fonts: state.fonts.map(item => ({ fileName: item.fileName, size: item.size, upload: upload(item), feature: feature(item) })),
+    executions: state.executions.map(item => ({ ...item, feature: feature(item) })),
     cleanup: state.cleanup,
+    features: state.features,
+    featureFolders: state.featureFolders.map(item => ({ path: item.path, feature: feature(item) })),
     dialogs: {
       wizard: $('wizard').checked,
       directoryChoice: $('directory-choice').checked,
@@ -609,11 +772,16 @@ function apply(config) {
   $('zip-file').value = '';
   $('strip-root').checked = config.zip.stripRoot;
   state.application = { iconPath: config.iconPath ?? '', icon: missing(config.iconUpload) };
-  state.environment = config.environment;
-  state.shortcuts = config.shortcuts.map(({ iconUpload, ...shortcut }) => ({ ...shortcut, icon: missing(iconUpload) }));
-  state.extras = config.extras.map(({ upload, ...item }) => ({ ...item, ...missing(upload) }));
-  state.fonts = (config.fonts ?? []).map(({ fileName, size }) => ({ fileName, size, file: null })); // older configurations do not have it
-  state.executions = config.executions ?? [];
+  // Older configurations do not have all of these lists.
+  state.features = config.features ?? [];
+  const withFeature = item => ({ ...item, feature: state.features.find(({ id }) => id === item.feature) ?? null });
+  state.featureFolders = (config.featureFolders ?? []).map(withFeature);
+  state.environment = config.environment.map(withFeature);
+  state.shortcuts = config.shortcuts.map(withFeature)
+    .map(({ iconUpload, ...shortcut }) => ({ ...shortcut, icon: missing(iconUpload) }));
+  state.extras = config.extras.map(withFeature).map(({ upload, ...item }) => ({ ...item, ...missing(upload) }));
+  state.fonts = (config.fonts ?? []).map(withFeature).map(({ upload, ...item }) => ({ ...item, file: null }));
+  state.executions = (config.executions ?? []).map(withFeature);
   state.cleanup = config.cleanup ?? [];
   $('wizard').checked = config.dialogs.wizard;
   $('directory-choice').checked = config.dialogs.directoryChoice === true;
@@ -832,9 +1000,12 @@ document.addEventListener('input', event => {
 const FIELD_NAMES = {
   name: 'Name', version: 'Version', manufacturer: 'Manufacturer', upgradeCode: 'Installer UUID', scope: 'Install for',
   arch: 'Architecture', userLocation: 'Location', subdirectory: 'Subfolder', startMenuFolder: 'Start menu folder',
-  fileName: 'File name', iconPath: 'Icon', zip: 'ZIP file', server: 'Server', 'packaging.stripDebug': 'Debug symbols', 'packaging.cabinets': 'Cabinets',
+  fileName: 'File name', iconPath: 'Icon', zip: 'ZIP file', server: 'Server', 'packaging.stripDebug': 'Debug symbols', 'packaging.cabinets': 'Cabinets', features: 'Features',
 };
-const LIST_NAMES = { shortcuts: 'Start menu entry', environment: 'Environment variable', extras: 'Additional file', fonts: 'Font', executions: 'Execution', cleanup: 'Cleanup', dialogs: 'Dialogs' };
+const LIST_NAMES = {
+  shortcuts: 'Start menu entry', environment: 'Environment variable', extras: 'Additional file', fonts: 'Font',
+  executions: 'Execution', cleanup: 'Cleanup', features: 'Feature', featureFolders: 'Folder of a feature', dialogs: 'Dialogs',
+};
 
 function describe(field) {
   const [, list, index] = field.match(/^(\w+)(?:\[(\d+)])?/);
@@ -902,12 +1073,9 @@ tabs.forEach((tab, i) => {
 function render() {
   renderLocation();
   renderApplicationIcon();
-  renderExtras(); // before the ZIP file, which updates the rows of this table
+  renderFeatures();
+  renderAssignments(); // before the ZIP file, which updates the rows of some tables
   renderZip();
-  renderFonts();
-  renderVariables();
-  renderShortcuts();
-  renderExecutions();
   renderCleanup();
   renderDialogs();
 }

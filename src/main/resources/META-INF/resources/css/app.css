@@ -44,7 +44,7 @@ main { flex: 1; min-height: 0; padding: .75rem; }
 #panel-startmenu { grid-area: startmenu; }
 #panel-files { grid-area: files; }
 .page, .page > .card { height: 100%; }
-#view-executions { display: grid; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); gap: .75rem; }
+#view-features, #view-executions { display: grid; grid-template-rows: minmax(0, 3fr) minmax(0, 2fr); gap: .75rem; }
 
 .panel { min-height: 0; }
 .panel > .card-header { display: flex; flex: none; align-items: center; flex-wrap: wrap; gap: .25rem .5rem; min-height: 3rem; padding: .4rem 1rem; }
@@ -63,9 +63,19 @@ main { flex: 1; min-height: 0; padding: .75rem; }
 .w-status { width: 90px; }
 .w-failure { width: 150px; }
 .w-repair { width: 130px; }
+.w-selected { width: 140px; }
+.w-id { width: 170px; }
+.w-files { width: 130px; }
+.w-feature { width: 178px; }
 .w-actions { width: 36px; }
+/* The comboboxes for features only appear if there are any. */
+body:not(.has-features) .for-features { display: none; }
 /* Narrow windows scroll the table, otherwise nothing would be left for the arguments. */
-#executions { min-width: 720px; }
+#executions, #features { min-width: 720px; }
+.has-features :is(#variables, #extras, #fonts table) { min-width: 590px; }
+.has-features #variables .w-name { width: 22%; }
+.has-features :is(#extras, #fonts) .w-source { width: 24%; }
+.has-features #executions { min-width: 898px; }
 
 .dialog-form { max-width: 1000px; }
 .dialog-form input[type="file"] { max-width: 420px; }
@@ -87,7 +97,7 @@ main { flex: 1; min-height: 0; padding: .75rem; }
 @media (max-width: 900px), (max-height: 520px) {
   html, body { height: auto; min-height: 100%; }
   .quadrants { height: auto; grid-template: "application" auto "startmenu" auto "environment" auto "files" auto / minmax(0, 1fr); }
-  #view-executions { height: auto; grid-template-rows: auto auto; }
+  #view-features, #view-executions { height: auto; grid-template-rows: auto auto; }
   .button-bar { position: sticky; z-index: 10; bottom: 0; background: var(--bs-tertiary-bg); }
   .console { min-height: 50vh; }
 }

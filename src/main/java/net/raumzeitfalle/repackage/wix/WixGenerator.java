@@ -6,6 +6,7 @@ import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
@@ -15,6 +16,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.Function;
 import java.util.stream.Collectors;
 import java.util.stream.Gatherers;
 import java.util.stream.IntStream;
@@ -31,6 +33,7 @@ import net.raumzeitfalle.repackage.config.InstallerConfig.IconField;
 import net.raumzeitfalle.repackage.config.InstallerConfig.ShortcutType;
 import net.raumzeitfalle.repackage.config.InstallerConfig.UserLocation;
 import net.raumzeitfalle.repackage.config.Payload;
+import net.raumzeitfalle.repackage.config.Payload.PayloadDirectory;
 import net.raumzeitfalle.repackage.config.Payload.PayloadFile;
 import net.raumzeitfalle.repackage.config.WindowsPath;
 import net.raumzeitfalle.repackage.wix.WixDocument.Cleanup;
@@ -38,6 +41,7 @@ import net.raumzeitfalle.repackage.wix.WixDocument.Component;
 import net.raumzeitfalle.repackage.wix.WixDocument.Copy;
 import net.raumzeitfalle.repackage.wix.WixDocument.Directory;
 import net.raumzeitfalle.repackage.wix.WixDocument.Execution;
+import net.raumzeitfalle.repackage.wix.WixDocument.Feature;
 import net.raumzeitfalle.repackage.wix.WixDocument.File;
 import net.raumzeitfalle.repackage.wix.WixDocument.Font;
 import net.raumzeitfalle.repackage.wix.WixDocument.Icon;
@@ -69,6 +73,11 @@ public class WixGenerator {
     private static final String UNINSTALL = "REMOVE=\"ALL\" AND NOT UPGRADINGPRODUCTCODE";
     private static final String INSTALL_DIRECTORY = "INSTALLDIR";
     private static final String MENU_DIRECTORY = "MENUDIR";
+
+    /** The feature with everything that is always installed. */
+    private static final String MAIN_FEATURE = "Main";
+    /** A feature is only selected by default if its level is not greater than INSTALLLEVEL, which is 1. */
+    private static final int NOT_SELECTED = 1000;
 
     private final Template template;
 
@@ -114,7 +123,8 @@ public class WixGenerator {
         private final Map<String, String> fontNames;
         private final Map<String, Icon> icons = new LinkedHashMap<>();
         private final List<Directory> directories = new ArrayList<>();
-        private final List<String> componentIds = new ArrayList<>();
+        /** The components of each feature, with an empty text for the main feature. */
+        private final Map<String, List<String>> componentIds = new HashMap<>();
         /** Makes the component GUIDs unique for the application and its location, but the same for each version. */
         private final String guidPrefix;
 
@@ -131,17 +141,19 @@ public class WixGenerator {
             // In the order of the fields: the first icon becomes the one of the application.
             List<String> iconIds = new ArrayList<>();
             config.iconFields().forEach(icon -> iconIds.add(iconId(icon)));
+            // These directories stay as long as the application is installed, so only the main feature removes them.
             addDirectoryPath(baseDirectory(), config.effectiveSubdirectory(), INSTALL_DIRECTORY,
-                    installDirectoryComponents());
+                    installDirectoryComponents(), Set.of(""));
             addPayloadDirectories();
             if (!config.shortcuts().isEmpty()) {
                 addDirectoryPath("ProgramMenuFolder", config.effectiveStartMenuFolder(), MENU_DIRECTORY,
-                        List.of(menuComponent(iconIds.subList(1, iconIds.size()))));
+                        menuComponents(iconIds.subList(1, iconIds.size())),
+                        byFeature(config.shortcuts(), InstallerConfig.Shortcut::feature).keySet());
             }
             createParentDirectories();
-            directories.forEach(directory -> directory.components().forEach(c -> componentIds.add(c.id())));
+            directories.forEach(directory -> directory.components().forEach(c -> addToFeature(c.feature(), c.id())));
             List<Font> fonts = fonts();
-            fonts.forEach(font -> componentIds.add(font.componentId()));
+            fonts.forEach(font -> addToFeature(font.feature(), font.componentId()));
             return new WixDocument(
                     config,
                     text(config.name()),
@@ -158,7 +170,18 @@ public class WixGenerator {
                     executions(),
                     cleanup(),
                     fonts,
-                    split(componentIds, FEATURE_COMPONENTS));
+                    new Feature(MAIN_FEATURE, text(config.name()), "", 1, MAIN_FEATURE, parts("")),
+                    config.features().stream().map(feature -> new Feature(feature.id(), text(feature.name()),
+                            text(feature.description()), feature.selected() ? 1 : NOT_SELECTED, feature.id() + ".",
+                            parts(feature.id()))).toList());
+        }
+
+        private void addToFeature(String feature, String componentId) {
+            componentIds.computeIfAbsent(feature, f -> new ArrayList<>()).add(componentId);
+        }
+
+        private List<List<String>> parts(String feature) {
+            return split(componentIds.getOrDefault(feature, List.of()), FEATURE_COMPONENTS);
         }
 
         private String baseDirectory() {
@@ -168,7 +191,9 @@ public class WixGenerator {
             return config.userLocation() == UserLocation.ROAMING ? "AppDataFolder" : "LocalAppDataFolder";
         }
 
-        private void addDirectoryPath(String parentId, String path, String lastId, List<Component> components) {
+        /** @param features those that remove the directories */
+        private void addDirectoryPath(String parentId, String path, String lastId, List<Component> components,
+                Set<String> features) {
             List<String> segments = WindowsPath.segments(path);
             String parent = parentId;
             StringBuilder key = new StringBuilder(parentId);
@@ -176,43 +201,50 @@ public class WixGenerator {
                 boolean last = i == segments.size() - 1;
                 key.append('/').append(segments.get(i));
                 String id = last ? lastId : id("dir", key.toString());
-                addDirectory(id, parent, segments.get(i), last ? components : List.of());
+                addDirectory(id, parent, segments.get(i), last ? components : List.of(), features);
                 parent = id;
             }
         }
 
         private void addPayloadDirectories() {
             Map<String, List<PayloadFile>> filesByDirectory = filesByDirectory();
-            Set<String> parents = new HashSet<>();
-            for (String path : payload.directories()) {
-                if (path.contains("/")) {
-                    parents.add(lower(path.substring(0, path.lastIndexOf('/'))));
-                }
-            }
-            for (String path : payload.directories()) {
+            for (PayloadDirectory directory : payload.directories()) {
+                String path = directory.path();
                 int slash = path.lastIndexOf('/');
-                List<Component> components = fileComponents(directoryId(path), path,
-                        filesByDirectory.getOrDefault(lower(path), List.of()));
-                if (components.isEmpty() && !parents.contains(lower(path))) {
-                    components = List.of(emptyDirectoryComponent(path));
+                List<Component> components = new ArrayList<>(fileComponents(directoryId(path), path,
+                        filesByDirectory.getOrDefault(lower(path), List.of())));
+                if (directory.createdBy() != null) {
+                    components.add(registryComponent(directoryId(path), directory.createdBy(), true, List.of(), List.of(),
+                            List.of()));
                 }
                 addDirectory(directoryId(path), slash < 0 ? INSTALL_DIRECTORY : directoryId(path.substring(0, slash)),
-                        path.substring(slash + 1), components);
+                        path.substring(slash + 1), components, directory.features());
             }
         }
 
         /**
          * Windows Installer does not reliably remove directories that it created, in particular in the user profile. So
-         * one of the components in each directory gets the task to remove it on uninstall, if it is empty then.
+         * one of the components in each directory gets the task to remove it on uninstall, if it is empty then. Each
+         * feature with something in the directory or below it needs one, because the user can remove a single feature.
          */
-        private void addDirectory(String id, String parentId, String name, List<Component> components) {
+        private void addDirectory(String id, String parentId, String name, List<Component> components,
+                Set<String> features) {
             List<Component> result = new ArrayList<>(components);
-            if (result.isEmpty()) {
-                result.add(registryComponent(id, false, List.of(), List.of()));
+            for (String feature : features) {
+                int index = indexOf(result, feature);
+                if (index < 0) {
+                    index = result.size();
+                    result.add(registryComponent(id, feature, false, List.of(), List.of(), List.of()));
+                }
+                result.set(index, result.get(index).withRemoveFolder(inFeature("rm" + id, feature)));
             }
-            Component first = result.getFirst();
-            result.set(0, first.withRemoveFolder("rm" + id));
             directories.add(new Directory(id, parentId, text(name), result));
+        }
+
+        /** The first component of the feature, or -1. */
+        private static int indexOf(List<Component> components, String feature) {
+            return IntStream.range(0, components.size()).filter(i -> components.get(i).feature().equals(feature))
+                    .findFirst().orElse(-1);
         }
 
         /**
@@ -220,38 +252,52 @@ public class WixGenerator {
          * it as well, otherwise these are not empty yet when they should be removed, and stay.
          */
         private void createParentDirectories() {
-            Set<String> parents = new HashSet<>();
+            Map<String, Set<String>> featuresByParent = new HashMap<>();
             for (int i = directories.size() - 1; i >= 0; i--) { // parents are listed first
                 Directory directory = directories.get(i);
                 List<Component> components = new ArrayList<>(directory.components());
-                if (parents.contains(directory.id())) {
-                    components.set(0, components.getFirst().withCreateFolder());
-                    directories.set(i, new Directory(directory.id(), directory.parentId(), directory.name(), components));
+                for (String feature : featuresByParent.getOrDefault(directory.id(), Set.of())) {
+                    // It must not create a directory that only belongs to other features.
+                    int index = indexOf(components, "") >= 0 ? indexOf(components, "") : indexOf(components, feature);
+                    components.set(index, components.get(index).withCreateFolder());
                 }
-                if (components.stream().anyMatch(Component::createFolder)) {
-                    parents.add(directory.parentId());
-                }
+                directories.set(i, new Directory(directory.id(), directory.parentId(), directory.name(), components));
+                components.stream().filter(Component::createFolder).forEach(component -> featuresByParent
+                        .computeIfAbsent(directory.parentId(), id -> new HashSet<>()).add(component.feature()));
             }
         }
 
         private List<Component> installDirectoryComponents() {
             List<Component> components = new ArrayList<>(
                     fileComponents(INSTALL_DIRECTORY, "", filesByDirectory().getOrDefault("", List.of())));
-            if (!config.environment().isEmpty()) {
-                List<Variable> variables = new ArrayList<>();
-                for (EnvironmentVariable variable : config.environment()) {
-                    variables.add(new Variable(id("env", variable.name()), text(variable.name()),
-                            text(FormattedText.escape(variable.value())), part(variable.mode())));
-                }
-                components.add(registryComponent("Environment", false, List.of(), variables));
-            }
-            if (config.dialogs().choosesDirectory() || !config.cleanup().isEmpty()) {
-                // An upgrade, a repair and an uninstall have to find the directory again.
-                Component location = registryComponent("InstallDir", false, List.of(), List.of());
-                components.add(new Component(location.id(), location.guid(), null, location.registryRoot(),
+            byFeature(config.environment(), EnvironmentVariable::feature).forEach((feature, variables) -> components
+                    .add(registryComponent("Environment", feature, false, List.of(), List.of(),
+                            variables.stream().map(variable -> new Variable(
+                                    id("env", inFeature(variable.name(), feature)), text(variable.name()),
+                                    text(FormattedText.escape(variable.value())), part(variable.mode()))).toList())));
+            // Windows only knows whether a feature is installed if it has a component, and this one may only have executions.
+            config.features().forEach(feature -> components
+                    .add(registryComponent("Feature", feature.id(), false, List.of(), List.of(), List.of())));
+            if (config.dialogs().choosesDirectory() || !config.cleanup().isEmpty() || !config.features().isEmpty()) {
+                // An upgrade, a change, a repair and an uninstall have to find the directory again.
+                Component location = registryComponent("InstallDir", "", false, List.of(), List.of(), List.of());
+                components.add(new Component(location.id(), location.guid(), "", null, location.registryRoot(),
                         "[INSTALLDIR]", false, List.of(), List.of(), List.of(), List.of()));
             }
             return components;
+        }
+
+        /** Keeps the order of the items. */
+        private static <T> Map<String, List<T>> byFeature(List<T> items, Function<T, String> feature) {
+            return items.stream().collect(Collectors.groupingBy(feature, LinkedHashMap::new, Collectors.toList()));
+        }
+
+        /**
+         * The name of something that exists once for each feature. The main feature has the simple names, like all packages
+         * without other features, so that upgrades find the same components.
+         */
+        private static String inFeature(String name, String feature) {
+            return feature.isEmpty() ? name : name + "." + feature;
         }
 
         private Map<String, List<PayloadFile>> filesByDirectory() {
@@ -259,13 +305,16 @@ public class WixGenerator {
         }
 
         private List<Component> fileComponents(String directoryId, String path, List<PayloadFile> files) {
-            if (files.isEmpty()) {
-                return List.of();
-            }
             if (!layout.componentPerDirectory()) {
-                return files.stream().map(file -> fileComponent(id("cmp", file.path()),
-                        "file:" + lower(file.path()), List.of(file(file)), List.of())).toList();
+                return files.stream().map(file -> fileComponent(id("cmp", file.path()), "file:" + lower(file.path()),
+                        file.feature(), List.of(file(file)), List.of())).toList();
             }
+            return byFeature(files, PayloadFile::feature).entrySet().stream()
+                    .map(entry -> directoryComponent(directoryId, path, entry.getKey(), entry.getValue())).toList();
+        }
+
+        /** @param files those of the feature in this directory */
+        private Component directoryComponent(String directoryId, String path, String feature, List<PayloadFile> files) {
             List<File> stored = new ArrayList<>();
             List<Copy> copies = new ArrayList<>();
             for (PayloadFile file : files) {
@@ -275,14 +324,20 @@ public class WixGenerator {
                         () -> stored.add(file(file)));
             }
             if (stored.isEmpty()) {
-                // A copy cannot identify a component.
-                return List.of(registryComponent(directoryId, true, copies, List.of(), List.of()));
+                // A copy cannot identify a component. Windows ignores the case of the name, so it must not be INSTALLDIR,
+                // because there is another component with the name InstallDir.
+                String name = directoryId.equals(INSTALL_DIRECTORY) ? "RootFiles" : directoryId;
+                return registryComponent(name, feature, true, copies, List.of(), List.of());
             }
-            return List.of(fileComponent(id("cmp", "directory:" + path), "directory:" + lower(path), stored, copies));
+            // Paths cannot contain this character, so this cannot be the key of another directory.
+            String key = "directory:" + path + (feature.isEmpty() ? "" : "|" + feature);
+            return fileComponent(id("cmp", key), lower(key), feature, stored, copies);
         }
 
-        private Component fileComponent(String id, String guidKey, List<File> files, List<Copy> copies) {
-            return new Component(id, guid(guidKey), null, null, null, false, files, copies, List.of(), List.of());
+        private Component fileComponent(String id, String guidKey, String feature, List<File> files,
+                List<Copy> copies) {
+            return new Component(id, guid(guidKey), feature, null, null, null, false, files, copies, List.of(),
+                    List.of());
         }
 
         private File file(PayloadFile file) {
@@ -297,7 +352,7 @@ public class WixGenerator {
         private List<Font> fonts() {
             Set<String> titles = new HashSet<>();
             return payload.fonts().stream().map(font -> new Font(id("cmpFont", font.path()),
-                    guid("font:" + lower(font.path())),
+                    guid("font:" + lower(font.path())), font.feature(),
                     new File(fontId(font), text(font.path()), text(FONTS_DIRECTORY + "/" + font.path()), 1),
                     config.perMachine() ? null : fontTitle(fontNames.get(font.path()), titles))).toList();
         }
@@ -311,23 +366,21 @@ public class WixGenerator {
             return text(FormattedText.literal(title));
         }
 
-        private Component emptyDirectoryComponent(String path) {
-            return registryComponent(directoryId(path), true, List.of(), List.of());
-        }
-
         /** @param iconIds one for each entry, or null for its default icon */
-        private Component menuComponent(List<String> iconIds) {
-            List<Shortcut> shortcuts = new ArrayList<>();
+        private List<Component> menuComponents(List<String> iconIds) {
+            Map<String, List<Shortcut>> shortcuts = new LinkedHashMap<>();
             for (int i = 0; i < config.shortcuts().size(); i++) {
                 InstallerConfig.Shortcut shortcut = config.shortcuts().get(i);
                 boolean url = shortcut.type() == ShortcutType.URL;
                 String target = url ? Payload.linkPath(shortcut) : WindowsPath.normalize(shortcut.target());
-                shortcuts.add(new Shortcut(id("lnk", shortcut.name()), text(shortcut.name()),
-                        text("[INSTALLDIR]" + FormattedText.escape(target.replace('/', '\\'))),
-                        url ? "" : text(FormattedText.escape(shortcut.arguments())), text(shortcut.description()),
-                        iconIds.get(i)));
+                shortcuts.computeIfAbsent(shortcut.feature(), feature -> new ArrayList<>())
+                        .add(new Shortcut(id("lnk", shortcut.name()), text(shortcut.name()),
+                                text("[INSTALLDIR]" + FormattedText.escape(target.replace('/', '\\'))),
+                                url ? "" : text(FormattedText.escape(shortcut.arguments())),
+                                text(shortcut.description()), iconIds.get(i)));
             }
-            return registryComponent("StartMenu", false, shortcuts, List.of());
+            return shortcuts.entrySet().stream().map(entry -> registryComponent("StartMenu", entry.getKey(), false,
+                    List.of(), entry.getValue(), List.of())).toList();
         }
 
         private String iconId(IconField icon) {
@@ -355,11 +408,20 @@ public class WixGenerator {
                 String command = "\"[INSTALLDIR]" + FormattedText.escape(program) + "\" "
                         + FormattedText.escape(execution.arguments());
                 executions.add(new Execution(executionId(i), FIRST_EXECUTION + i, text(command.strip()),
-                        execution.onFailure() == FailureMode.CONTINUE ? "ignore" : "check",
-                        // The new version is not installed yet during an upgrade. REINSTALL is only set for repairs.
-                        execution.repair() ? "NOT Installed OR REINSTALL" : "NOT Installed"));
+                        execution.onFailure() == FailureMode.CONTINUE ? "ignore" : "check", condition(execution)));
             }
             return executions;
+        }
+
+        /** The new version is not installed yet during an upgrade. REINSTALL is only set for repairs. */
+        private static String condition(InstallerConfig.Execution execution) {
+            String feature = execution.feature();
+            if (feature.isEmpty()) {
+                return execution.repair() ? "NOT Installed OR REINSTALL" : "NOT Installed";
+            }
+            // What happens to the feature, and its state before that. It is installed if the number is 3 or greater.
+            String installed = "&" + feature + " = 3 AND NOT (!" + feature + " >= 3)";
+            return execution.repair() ? "(" + installed + ") OR (REINSTALL AND !" + feature + " >= 3)" : installed;
         }
 
         private List<Cleanup> cleanup() {
@@ -407,18 +469,14 @@ public class WixGenerator {
             return "\"[INSTALLDIR]" + (path.isEmpty() ? "." : FormattedText.literal(path.replace('/', '\\'))) + "\"";
         }
 
-        private Component registryComponent(String name, boolean createFolder, List<Shortcut> shortcuts,
-                List<Variable> variables) {
-            return registryComponent(name, createFolder, List.of(), shortcuts, variables);
-        }
-
-        private Component registryComponent(String name, boolean createFolder, List<Copy> copies,
+        private Component registryComponent(String name, String feature, boolean createFolder, List<Copy> copies,
                 List<Shortcut> shortcuts, List<Variable> variables) {
+            String id = inFeature(name, feature);
             // Things in the user profile and the start menu must be identified by a value in the user's part of the
             // registry, everything else belongs to the machine.
             boolean userValue = !config.perMachine() || !shortcuts.isEmpty();
-            return new Component("reg" + name, guid("registry:" + name), null, userValue ? "HKCU" : "HKLM", null,
-                    createFolder, List.of(), copies, shortcuts, variables);
+            return new Component("reg" + id, guid("registry:" + id), feature, null, userValue ? "HKCU" : "HKLM",
+                    null, createFolder, List.of(), copies, shortcuts, variables);
         }
 
         private String directoryId(String path) {
@@ -440,7 +498,8 @@ public class WixGenerator {
             config.cleanup().forEach(c -> all.append(c.directory()));
             config.environment().forEach(v -> all.append(v.name()).append(v.value()));
             payload.files().forEach(f -> all.append(f.path()));
-            payload.directories().forEach(all::append);
+            payload.directories().forEach(d -> all.append(d.path()));
+            config.features().forEach(f -> all.append(f.name()).append(f.description()));
             payload.fonts().forEach(font -> all.append(font.path()).append(fontNames.get(font.path())));
             return encoder.canEncode(all) ? "1252" : "65001";
         }

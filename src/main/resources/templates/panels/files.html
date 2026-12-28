@@ -19,13 +19,13 @@
   <div class="card-body">
     <p id="folder-note" class="alert alert-info px-3 py-2" role="status" hidden></p>
     <table id="extras" class="table table-sm table-borderless" hidden>
-      <thead class="text-body-secondary"><tr><th>Path in the installation folder</th><th class="w-source">Source</th><th class="w-status">Effect</th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <thead class="text-body-secondary"><tr><th>Path in the installation folder</th><th class="w-source">Source</th><th class="w-status">Effect</th><th class="w-feature for-features"><select data-all="extras" class="form-select form-select-sm" aria-label="Feature for all files" title="Select the feature for all files"></select></th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
       <tbody></tbody>
     </table>
     <p class="text-body-secondary mb-0">Change the path to put a file into a subfolder, for example <code>conf/app.properties</code>. A file with the same path as one in the ZIP replaces it.</p>
     <div id="fonts" class="mt-3" hidden>
       <table class="table table-sm table-borderless">
-        <thead class="text-body-secondary"><tr><th>Font for Windows</th><th class="w-source">Source</th><th class="w-status">Effect</th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+        <thead class="text-body-secondary"><tr><th>Font for Windows</th><th class="w-source">Source</th><th class="w-status">Effect</th><th class="w-feature for-features"><select data-all="fonts" class="form-select form-select-sm" aria-label="Feature for all fonts" title="Select the feature for all fonts"></select></th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
         <tbody></tbody>
       </table>
       <p class="text-body-secondary mb-0" data-scope="PER_MACHINE">Fonts are installed in Windows for all users, not in the installation folder.</p>
@@ -40,6 +40,7 @@
     <td><span data-role="source"></span>
       <label class="btn btn-outline-secondary btn-sm" data-role="reselect" hidden>Select again…<input type="file" accept=".ttf" class="visually-hidden" data-action="reselect"></label></td>
     <td>Installs</td>
+    <td class="for-features"><select data-key="feature" class="form-select form-select-sm" aria-label="Feature"></select></td>
     <td><button type="button" class="btn-close" data-action="remove" aria-label="Remove font" title="Remove"></button></td>
   </tr>
 </template>
@@ -50,6 +51,7 @@
     <td><span data-role="source"></span>
       <label class="btn btn-outline-secondary btn-sm" data-role="reselect" hidden>Select again…<input type="file" class="visually-hidden" data-action="reselect"></label></td>
     <td data-role="status"></td>
+    <td class="for-features"><select data-key="feature" class="form-select form-select-sm" aria-label="Feature"></select></td>
     <td><button type="button" class="btn-close" data-action="remove" aria-label="Remove file" title="Remove"></button></td>
   </tr>
 </template>

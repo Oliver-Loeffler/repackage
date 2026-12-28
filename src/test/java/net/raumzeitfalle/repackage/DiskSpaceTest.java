@@ -75,7 +75,7 @@ class DiskSpaceTest {
             }
         }, WixGenerator.class);
         InstallerConfig config = TestConfigs.config(Scope.PER_USER, List.of(), List.of(),
-                List.of(new ExtraItem("a.txt", false, 1, new Upload("a", "a.txt"))), null, null);
+                List.of(new ExtraItem("a.txt", false, 1, new Upload("a", "a.txt"), "")), null, null);
 
         String id = given().multiPart("config", "config.json", json.writeValueAsBytes(config), "application/json")
                 .multiPart("a", "a.txt", new byte[] { 1 }).post("/api/jobs").then().statusCode(200).extract().path("id");

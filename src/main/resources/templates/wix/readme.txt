@@ -17,13 +17,18 @@ This installer lets the user choose the installation folder. That needs a newer
 wixl than most distributions have (0.106 is too old). It fails to open
 WixUI_InstallDir.wxs or InstallDirDlg.wxs.
 {/if}
+{#if config.choosesFeatures}
+
+This installer lets the user select features. That needs a newer wixl than most
+distributions have (0.106 is too old). It fails to open CustomizeDlg.wxs.
+{/if}
 {#if severalCabinets}
 
 This installer has several cabinets or separate ones. That needs a wixl with a
 patch. Others print "assertion failed" for visit_file and leave files out, or do
 not write the cabinets.
 {/if}
-{#if directoryChoice || severalCabinets}
+{#if newerWixl}
 
 Build the right version of wixl first. This does not change the installed one:
 
@@ -38,7 +43,7 @@ Run this in the directory with this file:
 
 or enter the commands yourself:
 
-{#if directoryChoice || severalCabinets}
+{#if newerWixl}
   PATH="$HOME/.local/share/repackage/msitools/bin:$PATH"
 {/if}
 {#for command in commands}

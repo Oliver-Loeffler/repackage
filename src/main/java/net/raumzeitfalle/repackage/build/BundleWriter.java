@@ -47,6 +47,7 @@ class BundleWriter {
             throws IOException, InterruptedException {
         String output = config.fileName().isEmpty() ? DEFAULT_OUTPUT : job.msiName();
         boolean severalCabinets = layout.cabinetCount() > 1 || !layout.embedded();
+        boolean newerWixl = severalCabinets || config.dialogs().choosesDirectory() || config.choosesFeatures();
         // The checksum cannot be a part of the bundle: each build results in a different MSI, even with the same sources.
         List<String> commands = Stream.concat(
                 BuildCommands.create("wixl", "msibuild", config, options, output).stream().map(BuildCommands::toShell),
@@ -61,12 +62,12 @@ class BundleWriter {
                 .data("config", config, "commands", commands, "output", output, "configFile", configFile)
                 .data("checksumFile", checksumFile)
                 .data("checkedFile", BuildCommands.toShell(List.of(checksumFile)))
-                .data("directoryChoice", config.dialogs().choosesDirectory())
+                .data("directoryChoice", config.dialogs().choosesDirectory()).data("newerWixl", newerWixl)
                 .data("severalCabinets", severalCabinets).data("separate", !layout.embedded())
                 .data("copies", layout.hasCopies())
                 .data("hasZip", uploads.containsKey(PackagingService.ZIP_KEY)).render());
 
-        if (config.dialogs().choosesDirectory() || severalCabinets) {
+        if (newerWixl) {
             try (InputStream in = BundleWriter.class.getResourceAsStream("/scripts/" + TOOLS_SCRIPT)) {
                 Files.copy(in, job.sources().resolve(TOOLS_SCRIPT));
             }

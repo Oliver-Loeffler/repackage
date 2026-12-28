@@ -2,6 +2,7 @@ package net.raumzeitfalle.repackage.config;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.function.Function;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
 
@@ -32,6 +33,8 @@ public record InstallerConfig(
         List<Font> fonts,
         List<Execution> executions,
         List<Cleanup> cleanup,
+        List<Feature> features,
+        List<FeatureFolder> featureFolders,
         Dialogs dialogs,
         Packaging packaging,
         Zip zip) implements IconChoice {
@@ -52,6 +55,8 @@ public record InstallerConfig(
         fonts = copy(fonts);
         executions = copy(executions);
         cleanup = copy(cleanup);
+        features = copy(features);
+        featureFolders = copy(featureFolders);
         dialogs = dialogs == null ? new Dialogs(false, false, null, null, "", null) : dialogs;
         packaging = packaging == null ? new Packaging(null, null, false, false) : packaging;
         zip = zip == null ? new Zip("", false, List.of()) : zip;
@@ -78,10 +83,40 @@ public record InstallerConfig(
         SET, APPEND, PREPEND
     }
 
+    /**
+     * A part of the package that the user can leave out. The other records refer to it with its ID, and those with an empty
+     * one are always installed.
+     *
+     * @param id identifies the feature in the MSI. Upgrades use it to find out what the user has selected, so it has to stay
+     *        the same, even if the name changes
+     * @param selected whether it is installed if the user does not decide
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record Feature(String id, String name, String description, boolean selected) {
+        public Feature {
+            id = trim(id);
+            name = trim(name);
+            description = trim(description);
+        }
+    }
+
+    /**
+     * Assigns everything in a folder of the ZIP file to a feature, except for subfolders with their own entries.
+     *
+     * @param path the folder as it is installed
+     */
+    @JsonIgnoreProperties(ignoreUnknown = true)
+    public record FeatureFolder(String path, String feature) {
+        public FeatureFolder {
+            path = trim(path);
+            feature = trim(feature);
+        }
+    }
+
     /** @param target path inside the installation directory, or the address for {@link ShortcutType#URL} */
     @JsonIgnoreProperties(ignoreUnknown = true)
     public record Shortcut(String name, ShortcutType type, String target, String arguments, String description,
-            String iconPath, Upload iconUpload) implements IconChoice {
+            String iconPath, Upload iconUpload, String feature) implements IconChoice {
         public Shortcut {
             name = trim(name);
             type = type == null ? ShortcutType.FILE : type;
@@ -89,31 +124,35 @@ public record InstallerConfig(
             arguments = trim(arguments);
             description = trim(description);
             iconPath = trim(iconPath);
+            feature = trim(feature);
         }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record EnvironmentVariable(String name, String value, EnvironmentMode mode) {
+    public record EnvironmentVariable(String name, String value, EnvironmentMode mode, String feature) {
         public EnvironmentVariable {
             name = trim(name);
             value = value == null ? "" : value;
             mode = mode == null ? EnvironmentMode.SET : mode;
+            feature = trim(feature);
         }
     }
 
     /** A file, or an empty directory, that is added to the contents of the ZIP or replaces a file in it. */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record ExtraItem(String path, boolean directory, long size, Upload upload) {
+    public record ExtraItem(String path, boolean directory, long size, Upload upload, String feature) {
         public ExtraItem {
             path = trim(path);
+            feature = trim(feature);
         }
     }
 
     /** A TrueType font that is installed in Windows, so that all programs can use it. */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Font(String fileName, long size, Upload upload) {
+    public record Font(String fileName, long size, Upload upload, String feature) {
         public Font {
             fileName = trim(fileName);
+            feature = trim(feature);
         }
     }
 
@@ -155,11 +194,12 @@ public record InstallerConfig(
      * @param repair whether it also runs when the installation is repaired
      */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Execution(String program, String arguments, FailureMode onFailure, boolean repair) {
+    public record Execution(String program, String arguments, FailureMode onFailure, boolean repair, String feature) {
         public Execution {
             program = trim(program);
             arguments = trim(arguments);
             onFailure = onFailure == null ? FailureMode.CANCEL : onFailure;
+            feature = trim(feature);
         }
     }
 
@@ -250,14 +290,47 @@ public record InstallerConfig(
         return fields;
     }
 
+    /**
+     * A place where a feature can be selected.
+     *
+     * @param field the field of the front end
+     * @param feature the ID of the selected one, or an empty text
+     */
+    public record FeatureField(String field, String feature) {
+    }
+
+    /** All places where a feature can be selected, whether there is one or not. */
+    public List<FeatureField> featureFields() {
+        List<FeatureField> fields = new ArrayList<>();
+        addFeatureFields(fields, "shortcuts", shortcuts, Shortcut::feature);
+        addFeatureFields(fields, "environment", environment, EnvironmentVariable::feature);
+        addFeatureFields(fields, "extras", extras, ExtraItem::feature);
+        addFeatureFields(fields, "fonts", fonts, Font::feature);
+        addFeatureFields(fields, "executions", executions, Execution::feature);
+        addFeatureFields(fields, "featureFolders", featureFolders, FeatureFolder::feature);
+        return fields;
+    }
+
+    private static <T> void addFeatureFields(List<FeatureField> fields, String list, List<T> items,
+            Function<T, String> feature) {
+        for (int i = 0; i < items.size(); i++) {
+            fields.add(new FeatureField(list + "[" + i + "].feature", feature.apply(items.get(i))));
+        }
+    }
+
     public InstallerConfig withZipEntries(List<ZipItem> entries) {
         return new InstallerConfig(name, manufacturer, version, upgradeCode, scope, arch, userLocation, subdirectory,
                 startMenuFolder, fileName, iconPath, iconUpload, shortcuts, environment, extras, fonts, executions, cleanup,
-                dialogs, packaging, new Zip(zip.fileName(), zip.stripRoot(), entries));
+                features, featureFolders, dialogs, packaging, new Zip(zip.fileName(), zip.stripRoot(), entries));
     }
 
     public boolean perMachine() {
         return scope == Scope.PER_MACHINE;
+    }
+
+    /** Whether the wizard has a page to select the features. */
+    public boolean choosesFeatures() {
+        return dialogs.wizard() && !features.isEmpty();
     }
 
     /**

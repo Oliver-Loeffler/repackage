@@ -1,0 +1,16 @@
+{#if feature.parts.size > 1}
+        <!-- Windows allows 1600 components for each feature. -->
+{#for ids in feature.parts}
+        <Feature Id="{feature.partPrefix}{ids_count}" Title="{feature.title}" Level="{feature.level}" Display="hidden" InstallDefault="followParent" Absent="disallow">
+  {#for id in ids}
+          <ComponentRef Id="{id}"/>
+  {/for}
+        </Feature>
+{/for}
+{#else}
+{#for ids in feature.parts}
+{#for id in ids}
+        <ComponentRef Id="{id}"/>
+{/for}
+{/for}
+{/if}

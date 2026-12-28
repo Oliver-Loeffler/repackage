@@ -49,7 +49,7 @@ class UpstreamWixlTest extends PackagingTest {
     @CsvSource({ "'',My-App-1.2.3-x64", "Möbel & Co,Möbel & Co" })
     void separateCabinetsAreDownloadedTogether(String fileName, String expected) throws Exception {
         InstallerConfig config = TestConfigs.with(config(Scope.PER_USER, List.of(),
-                List.of(new EnvironmentVariable("APP_HOME", "x", EnvironmentMode.SET)), List.of(), null, null),
+                List.of(new EnvironmentVariable("APP_HOME", "x", EnvironmentMode.SET, "")), List.of(), null, null),
                 new Packaging(null, Cabinets.SEPARATE, false, false));
 
         JsonPath job = build(TestConfigs.withFileName(config, fileName),
@@ -105,10 +105,59 @@ class UpstreamWixlTest extends PackagingTest {
     }
 
     @ParameterizedTest
+    @CsvSource({ "'',false", "My license,false", "'',true", "My license,true" })
+    void userCanSelectFeatures(String license, boolean directoryChoice) throws Exception {
+        InstallerConfig config = TestConfigs.withFeatureFolders(TestConfigs.withFeatures(
+                config(Scope.PER_USER, List.of(), List.of(), List.of(),
+                        new Dialogs(true, directoryChoice, null, null, license, null), null),
+                new Feature("Docs", "Documentation", "The user guide", true)), "docs", "Docs");
+
+        JsonPath job = build(config, Map.of("zip", zip(Map.of("a.txt", "a", "docs/b.txt", "b"))), false);
+
+        assertEquals("SUCCEEDED", job.getString("status"), () -> job.getString("lines.text"));
+        assertEquals(List.of(), job.getList("lines.findAll { it.stream == 'STDERR' }.text"));
+        Path msi = download(job, "setup.msi");
+        assertButtonsWork(msi);
+        List<String> pages = new java.util.ArrayList<>(List.of("WelcomeDlg", "CustomizeDlg", "VerifyReadyDlg"));
+        if (directoryChoice) {
+            pages.add(1, "InstallDirDlg");
+        }
+        if (!license.isEmpty()) {
+            pages.add(1, "LicenseAgreementDlg");
+        }
+        assertEquals(pages, pages(msi, "WelcomeDlg", "Next", "VerifyReadyDlg", "Installed"));
+        assertEquals(pages.reversed(), pages(msi, "VerifyReadyDlg", "Back", "WelcomeDlg", "Installed"));
+        // After the installation, the features can be changed.
+        assertEquals(List.of("CustomizeDlg"), nextPages(msi, "MaintenanceTypeDlg", "ChangeButton"));
+        assertTrue(nextPages(msi, "CustomizeDlg", "Back").contains("MaintenanceTypeDlg"));
+        assertTrue(table(msi, "Property").stream().noneMatch(row -> row[0].equals("ARPNOMODIFY")));
+    }
+
+    /** The pages that a button leads to one after the other, without those for an installed application. */
+    private List<String> pages(Path msi, String first, String button, String last, String ignored) throws Exception {
+        List<String> result = new java.util.ArrayList<>(List.of(first));
+        while (!result.getLast().equals(last)) {
+            List<String> next = table(msi, "ControlEvent").stream()
+                    .filter(row -> row[0].equals(result.getLast()) && row[1].equals(button) && row[2].equals("NewDialog"))
+                    .filter(row -> !row[4].replace("NOT Installed", "").contains(ignored) && !row[4].contains("Change"))
+                    .map(row -> row[3]).toList();
+            assertEquals(1, next.size(), result + " -> " + next);
+            result.add(next.getFirst());
+        }
+        return result;
+    }
+
+    private List<String> nextPages(Path msi, String dialog, String button) throws Exception {
+        return table(msi, "ControlEvent").stream()
+                .filter(row -> row[0].equals(dialog) && row[1].equals(button) && row[2].equals("NewDialog"))
+                .map(row -> row[3]).toList();
+    }
+
+    @ParameterizedTest
     @CsvSource({ "PER_USER,1,''", "PER_MACHINE,2,''", "PER_USER,1,My license" })
     void userCanChooseTheDirectory(Scope scope, String registryRoot, String license) throws Exception {
         InstallerConfig config = config(scope, List.of(),
-                List.of(new EnvironmentVariable("APP_HOME", "[INSTALLDIR]", EnvironmentMode.SET)), List.of(),
+                List.of(new EnvironmentVariable("APP_HOME", "[INSTALLDIR]", EnvironmentMode.SET, "")), List.of(),
                 new Dialogs(true, true, null, null, license, null), null);
 
         JsonPath job = build(config, Map.of("zip", zip(Map.of("a.txt", "a"))), false);

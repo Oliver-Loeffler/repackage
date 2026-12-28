@@ -15,9 +15,10 @@ The [Containerfile](#container) has all of them.
 
 ### Newer version of wixl
 
-Two features need a newer `wixl` than most distributions have: the dialog in which the user chooses the installation
-folder, and several or separate cabinets for [large packages](#large-packages). The msitools project does not publish
-binaries for Linux, so this script builds its current sources, with one [patch](MSITOOLS.md):
+Three things need a newer `wixl` than most distributions have: the dialog in which the user chooses the installation
+folder, the one for the [features](#features), and several or separate cabinets for [large packages](#large-packages). The
+msitools project does not publish binaries for Linux, so this script builds its current sources, with one
+[patch](MSITOOLS.md):
 
 ```shell
 scripts/build-msitools.sh
@@ -130,6 +131,40 @@ If there are several jobs, the tab *Build* has a list to switch between them.
 deleted, but the uploaded files stay on the server. *Restart job* starts it again with the same settings and files, without
 another upload.
 
+## Features
+
+Features are parts of the package that the user can select or leave out, for example the documentation. The tab *Features*
+defines them with a name, a description, and whether they are selected by default. As soon as there is one, a combobox
+assigns it to start menu entries, additional files, fonts, environment variables and
+[executions](#executions-after-the-installation). Everything else is *Always installed*.
+
+The files of the ZIP are assigned by their folders, in the table below the features. An entry also covers the subfolders. If
+there are several, the one for the nearest folder counts, so `docs/license` can always be installed although `docs` belongs to
+a feature.
+
+- With the setup wizard, the user selects the features on a page of their own, and can change the selection later with
+  *Modify* or *Change* in the list of installed apps. This page needs a [newer version of wixl](#newer-version-of-wixl).
+- Without the wizard, the default selection is installed. The IDs of the features select others: `ADDLOCAL` installs and
+  `REMOVE` removes them, for an installed application as well. `Main` is everything that is always installed.
+
+  ```bat
+  msiexec /i setup.msi ADDLOCAL=Main,Docs,Tools /qn
+  msiexec /i setup.msi ADDLOCAL=ALL /qn
+  msiexec /i setup.msi REMOVE=Docs /qn
+  ```
+
+- **Keep the MSI available** if users may add features later. Windows only keeps a copy that it does not install files from,
+  and asks for the original one, together with separate cabinets if there are any.
+- The ID is created from the first name of a feature. Upgrades use it to keep the selection of the user, so do not change it
+  after the first release. The name can change at any time. A feature that is new in an upgrade starts with its default.
+- Start menu entries and executions need their program. If this belongs to a feature, they must belong to the same one.
+- Several features can append or prepend something to the same environment variable, for example to `PATH`.
+- A [cleanup](#cleanup-after-an-uninstall) only runs when the whole application is uninstalled, not if a feature is removed.
+- Features cannot contain other features.
+
+The registry has a value `regFeature.<ID>` for each installed feature, next to those that the installer needs itself. Scripts
+can use it to find out what is installed.
+
 ## Fonts
 
 *Add font* in the panel *Additional files* adds TrueType fonts (`.ttf`) that are installed in Windows, so that all
@@ -160,6 +195,7 @@ have to run then, and with which arguments. For example, `python.exe` with
 `-m pip install --force-reinstall --no-index --find-links Lib\ensurepip\_bundled pip`.
 
 - The programs run one after the other, at the end of the installation. They also run for upgrades, but not for uninstalls.
+- An execution that belongs to a [feature](#features) runs when this feature is installed, also if the user adds it later.
 - *Also for repairs* runs a program again when Windows repairs the installation. Only select that if the program may run
   again and does not overwrite data of the user then.
 - Only `.exe` files of the package are possible. Scripts have to be arguments of their interpreter.
@@ -223,6 +259,7 @@ larger than 2 GB. Packages with more than 10,000 files or 1 GB (unpacked) are th
   less than about 1 GB. Otherwise they are separate files, and the result is a ZIP file with the MSI and its `cab*.cab`.
   The MSI only works together with them in the same directory. Windows needs them again for repairs.
 - **One component for each folder** instead of each file, in features with at most 1,000 components. Windows allows 1,600.
+  The user does not see these parts.
 
 *Cabinets* in the setup changes the first one, also for small packages. A single file cannot be larger than 2 GB.
 
@@ -239,6 +276,9 @@ Files with the same content are stored once, in packages of any size. Windows cr
 (table `DuplicateFile`). The installed size is the same. A reinstallation restores missing copies, but may not correct
 changed ones; upgrades and uninstalls remove all of them. A package with such files has one component for each folder
 instead of each file.
+
+Copies are only possible within the same [feature](#features), because Windows cannot create them if the original is not
+installed. Identical files in several features are stored once for each of them.
 
 *Identical files* in the setup can limit this to large packages (more than 10,000 files or 1 GB), or turn it off.
 

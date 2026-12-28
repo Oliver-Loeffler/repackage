@@ -54,7 +54,7 @@ final class Unpacker {
     }
 
     /**
-     * @param once leaves out files if there is another one with the same content
+     * @param once leaves out files if there is another one with the same content in the same feature
      * @param removePdb leaves out the debug symbols of MSVC
      */
     Result unpack(Payload payload, boolean once, boolean removePdb, JobLog log)
@@ -78,8 +78,9 @@ final class Unpacker {
                 continue;
             }
             long size = Files.size(path);
-            // There is nothing to save for empty files.
-            PayloadFile original = once && size > 0 ? byContent.putIfAbsent(hash, file) : null;
+            // There is nothing to save for empty files. Windows can only copy files that it installs at the same time, so
+            // both have to belong to the same feature.
+            PayloadFile original = once && size > 0 ? byContent.putIfAbsent(file.feature() + "|" + hash, file) : null;
             if (original == null) {
                 stored.add(new StoredFile(file, size, packedSize(file, size)));
             } else {

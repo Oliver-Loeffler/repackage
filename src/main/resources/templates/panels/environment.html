@@ -5,7 +5,7 @@
   </div>
   <div class="card-body">
     <table id="variables" class="table table-sm table-borderless" hidden>
-      <thead class="text-body-secondary"><tr><th class="w-name">Name</th><th class="w-mode">Action</th><th>Value</th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
+      <thead class="text-body-secondary"><tr><th class="w-name">Name</th><th class="w-mode">Action</th><th>Value</th><th class="w-feature for-features">Feature</th><th class="w-actions"><span class="visually-hidden">Actions</span></th></tr></thead>
       <tbody></tbody>
     </table>
     <div class="text-body-secondary">
@@ -35,6 +35,7 @@
       <input data-key="value" class="form-control font-monospace" aria-label="Value" spellcheck="false">
       <button type="button" class="btn btn-outline-secondary" data-action="install-dir" title="Insert the installation folder">+ Folder</button>
     </div></td>
+    <td class="for-features"><select data-key="feature" class="form-select form-select-sm" aria-label="Feature"></select></td>
     <td><button type="button" class="btn-close" data-action="remove" aria-label="Remove variable" title="Remove"></button></td>
   </tr>
 </template>
