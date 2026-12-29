@@ -1,5 +1,5 @@
 import { readZip, unpackZip } from './zip.js';
-import { showJob, startJob } from './build.js';
+import { loadJobs, showJob, startJob } from './build.js';
 import { formatSize } from './format.js';
 import { showMaintenance } from './maintenance.js';
 import { showMaintenanceMode } from './mode.js';
@@ -998,7 +998,7 @@ async function submit(goal) {
     }
     uploads.forEach((file, key) => { if (file) form.append(key, file); });
     selectTab('build');
-    await startJob(goal, `${config.name.trim()} ${config.version.trim()}`, form);
+    await startJob(goal, form);
   } catch (e) {
     message(e.message, true);
   } finally {
@@ -1096,6 +1096,8 @@ function selectTab(name) {
   });
   if (name === 'maintenance') {
     showMaintenance();
+  } else if (name === 'build') {
+    loadJobs();
   }
 }
 

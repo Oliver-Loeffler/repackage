@@ -6,6 +6,7 @@ import { isLoggedIn, SESSION_ENDED } from './session.js';
 const $ = id => document.getElementById(id);
 
 const POLL_INTERVAL = 700;
+const LIST_INTERVAL = 3000;
 const BUNDLE_FILE = 'bundle.zip';
 const CHECKSUM_FILE = 'setup.msi.sha256.txt';
 const GOALS = {
@@ -28,28 +29,69 @@ let view = 0;
 /** Whether the state of the job that is shown is final. */
 let ended = false;
 
-/** The jobs of this browser tab, so that a new one does not hide the results of those before. */
-const STORAGE_KEY = 'repackage-jobs';
-const MAX_JOBS = 20;
-const jobs = JSON.parse(sessionStorage.getItem(STORAGE_KEY) ?? '[]');
+/** The jobs of the user, the newest one first. The server stores them, so they are the same on every computer. */
+let jobs = [];
+let listTimer = null;
+/** Increased with each request for the list, to ignore the answers to those before. */
+let listRequest = 0;
+
+const isActive = status => ['QUEUED', 'RUNNING', 'CANCELLING'].includes(status);
+
+function label(job) {
+  const time = new Date(job.created).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  // Jobs from older versions have no goal, and those that never started have no name.
+  return [time, GOALS[job.goal]?.label, job.name || `Job ${job.id.slice(0, 8)}`, LABELS[job.status]].filter(text => text)
+    .join(' – ');
+}
 
 function renderJobs() {
+  const select = $('job-select');
   $('job-row').hidden = !jobs.some(job => job.id !== current); // there has to be a way back to each other job
-  $('job-select').replaceChildren(...jobs.map(job => new Option(job.label, job.id, false, job.id === current)));
-  if (!jobs.some(job => job.id === current)) {
-    $('job-select').selectedIndex = -1;
+  if (jobs.length !== select.length || jobs.some((job, i) => job.id !== select.options[i].value)) {
+    select.replaceChildren(...jobs.map(job => new Option('', job.id)));
+  }
+  // The list may be open, so the entries must not be replaced if only a status is different.
+  jobs.forEach((job, i) => { select.options[i].textContent = label(job); });
+  select.selectedIndex = jobs.findIndex(job => job.id === current);
+  if (current === null && jobs.length > 0 && $('build-badge').hidden) {
+    $('build-status').textContent = 'Select a job to see its output';
   }
 }
 
-function addJob(id, label) {
-  if (!jobs.some(job => job.id === id)) {
-    jobs.unshift({ id, label });
-    jobs.splice(MAX_JOBS);
-    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(jobs));
+/**
+ * Gets the list from the server, also with the jobs that the user has started on another computer. That is repeated as long
+ * as some of them have not ended and the tab is visible, but not longer, because the session would never end then.
+ */
+export async function loadJobs() {
+  const own = ++listRequest;
+  clearTimeout(listTimer);
+  try {
+    const response = await fetch('/api/jobs');
+    if (isLoggedIn(response) && response.ok) {
+      const list = await response.json();
+      if (own === listRequest) {
+        jobs = list;
+        renderJobs();
+      }
+    }
+  } catch {
+    // The list stays as it is until the next request.
+  }
+  if (own === listRequest && jobs.some(job => isActive(job.status)) && !$('view-build').hidden) {
+    listTimer = setTimeout(loadJobs, LIST_INTERVAL);
   }
 }
 
-$('job-select').addEventListener('change', event => showJob(event.target.value));
+window.addEventListener('focus', () => {
+  if (!$('view-build').hidden) {
+    loadJobs();
+  }
+});
+
+$('job-select').addEventListener('change', event => {
+  showJob(event.target.value);
+  loadJobs();
+});
 
 function showStatus(status, text = LABELS[status]) {
   $('build-status').textContent = text;
@@ -96,7 +138,7 @@ function showArtifacts(id, artifacts) {
 
 /** @param status of the job, or null if there is none */
 function showActions(status) {
-  $('job-cancel').hidden = !['QUEUED', 'RUNNING', 'CANCELLING'].includes(status);
+  $('job-cancel').hidden = !isActive(status);
   $('job-cancel').disabled = status === 'CANCELLING';
   $('job-restart').hidden = status !== 'CANCELLED';
   $('job-restart').disabled = false;
@@ -168,7 +210,7 @@ function upload(url, form, onProgress, signal) {
 }
 
 /** Uploads everything and returns when the job was created; the build itself continues in the background. */
-export async function startJob(goal, name, form) {
+export async function startJob(goal, form) {
   current = null;
   view++;
   reset();
@@ -187,8 +229,6 @@ export async function startJob(goal, name, form) {
   $('upload-row').hidden = false;
   try {
     const id = await upload(GOALS[goal].url, form, showProgress, controller.signal);
-    const time = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    addJob(id, `${time} – ${GOALS[goal].label} – ${name}`);
     showJob(id, goal === 'BUNDLE');
   } catch (e) {
     showStatus('FAILED', e.message);
@@ -207,8 +247,10 @@ export async function showJob(id, save = false) {
   const own = ++view;
   ended = false;
   current = id;
-  addJob(id, `Job ${id.slice(0, 8)}`);
   renderJobs();
+  if (!jobs.some(job => job.id === id)) {
+    loadJobs(); // it is a new one, or that of another user
+  }
   history.replaceState(null, '', `#job=${id}`);
   reset();
   let next = 0;
@@ -236,6 +278,11 @@ export async function showJob(id, save = false) {
       showStatus(state.status, state.filesDeleted
         ? `${LABELS[state.status]}. The files of this job were deleted, only its log is left` : undefined);
       showActions(state.filesDeleted ? null : state.status);
+      const listed = jobs.find(job => job.id === id);
+      if (listed && listed.status !== state.status) {
+        listed.status = state.status;
+        renderJobs();
+      }
       showArtifacts(id, state.finished ? state.artifacts : []);
       if (state.finished) {
         ended = true;
@@ -252,8 +299,7 @@ export async function showJob(id, save = false) {
   }
 }
 
-// The jobs from before a reload or a login, even if none of them is shown.
-renderJobs();
+loadJobs();
 
 /** Has to be called after jobs were deleted on the server. One that is waiting or running still exists. */
 export function refreshJob() {

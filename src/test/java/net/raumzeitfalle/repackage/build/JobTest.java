@@ -23,7 +23,7 @@ class JobTest {
 
     @BeforeEach
     void createJob() throws IOException {
-        job = new Job(Job.Goal.INSTALLER, TestConfigs.withZip(false), directory);
+        job = new Job(Job.Goal.INSTALLER, TestConfigs.withZip(false), "eva", directory);
     }
 
     @Test

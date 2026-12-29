@@ -67,7 +67,7 @@ class LoginTest {
 
     /** A redirect would look like a successful answer to the scripts of the page. */
     @ParameterizedTest
-    @CsvSource({ "GET,/api/jobs/x", "GET,/api/jobs/x/files/setup.msi", "POST,/api/validate", "POST,/api/configuration",
+    @CsvSource({ "GET,/api/jobs", "GET,/api/jobs/x", "GET,/api/jobs/x/files/setup.msi", "POST,/api/validate", "POST,/api/configuration",
             "POST,//api/configuration", "POST,/api/jobs/x/cancel", "POST,/api/jobs/x/restart", "GET,/api/maintenance",
             "POST,/api/maintenance/delete-files", "POST,/api/maintenance/stop-jobs",
             "POST,/api/maintenance/start-mode", "GET,/api/unknown" })

@@ -3,6 +3,8 @@ package net.raumzeitfalle.repackage.build;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -41,9 +43,20 @@ public final class Job {
     public record Artifact(String file, String downloadName, long size) {
     }
 
+    /**
+     * What the list of jobs shows.
+     *
+     * @param goal null if the job is from an older version, which did not store it
+     * @param name the name and version of the application
+     */
+    public record Summary(String id, Goal goal, String name, Instant created, Status status) {
+    }
+
     private final String id = UUID.randomUUID().toString();
+    private final Instant created = Instant.now().truncatedTo(ChronoUnit.MILLIS);
     private final Goal goal;
     private final InstallerConfig config;
+    private final String user;
     private final Path directory;
     /** The uploaded files by the keys that the configuration uses for them. */
     private final Map<String, Path> files = new HashMap<>();
@@ -53,9 +66,10 @@ public final class Job {
     /** The thread that can be interrupted to stop the job. */
     private Thread thread;
 
-    Job(Goal goal, InstallerConfig config, Path workDirectory) throws IOException {
+    Job(Goal goal, InstallerConfig config, String user, Path workDirectory) throws IOException {
         this.goal = goal;
         this.config = config;
+        this.user = user;
         this.directory = Files.createDirectories(workDirectory.resolve(DIRECTORY_PREFIX + id));
         this.log = new JobLog(logFile());
     }
@@ -70,6 +84,15 @@ public final class Job {
 
     public InstallerConfig config() {
         return config;
+    }
+
+    /** The one who has submitted the job. */
+    String user() {
+        return user;
+    }
+
+    Summary summary() {
+        return new Summary(id, goal, (config.name() + " " + config.version()).strip(), created, status);
     }
 
     public Path directory() {

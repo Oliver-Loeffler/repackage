@@ -7,6 +7,7 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
@@ -49,6 +50,7 @@ public class PackagingService {
 
     private static final Logger LOG = Logger.getLogger(PackagingService.class);
     private static final Duration SHUTDOWN_TIMEOUT = Duration.ofSeconds(5);
+    private static final String SHUTDOWN_MESSAGE = "The application is shutting down";
 
     private final PackagingConfig settings;
     private final WorkDirectory workDirectory;
@@ -80,7 +82,8 @@ public class PackagingService {
 
     /** Stops the running builds and waits until they have deleted their files. */
     void shutdown(@Observes ShutdownEvent event) throws InterruptedException {
-        executor.shutdownNow();
+        // The waiting ones do not start any more. The history has to contain them as well.
+        executor.shutdownNow().forEach(task -> finish(((Task) task).job, Job.Status.FAILED, SHUTDOWN_MESSAGE));
         executor.awaitTermination(SHUTDOWN_TIMEOUT.toSeconds(), TimeUnit.SECONDS);
     }
 
@@ -91,6 +94,20 @@ public class PackagingService {
     /** What is left of a job after its files were deleted. */
     public Optional<JobHistory.Entry> endedJob(String id) {
         return history.find(id);
+    }
+
+    /**
+     * The jobs of a user, the newest one first. Those that have ended stay in the list as long as the history has their logs.
+     *
+     * @param withoutUser also the jobs from older versions, which did not store the user
+     */
+    public List<Job.Summary> jobs(String user, boolean withoutUser) throws IOException {
+        Map<String, Job.Summary> result = new HashMap<>();
+        history.list(user, withoutUser).forEach(job -> result.put(job.id(), job));
+        // If a cancelled job was started again, the history still has its old status.
+        jobs.values().stream().filter(job -> job.user().equals(user))
+                .forEach(job -> result.put(job.id(), job.summary()));
+        return result.values().stream().sorted(Comparator.comparing(Job.Summary::created).reversed()).toList();
     }
 
     /** Checks whether the goal can be reached with this configuration and the available tools. */
@@ -121,9 +138,11 @@ public class PackagingService {
      * Takes over the uploaded files and queues the job.
      *
      * @param uploadedFiles the files by the keys that the configuration uses for them
+     * @param user the job appears in the list of this user
      */
-    public Job submit(Job.Goal goal, InstallerConfig config, Map<String, Path> uploadedFiles) throws IOException {
-        Job job = new Job(goal, config, workDirectory.path());
+    public Job submit(Job.Goal goal, InstallerConfig config, Map<String, Path> uploadedFiles, String user)
+            throws IOException {
+        Job job = new Job(goal, config, user, workDirectory.path());
         try {
             Files.createDirectories(job.uploads());
             for (var upload : uploadedFiles.entrySet()) {
@@ -241,7 +260,7 @@ public class PackagingService {
         } catch (PackagingException e) {
             error = e.getMessage();
         } catch (InterruptedException e) {
-            error = "The application is shutting down";
+            error = SHUTDOWN_MESSAGE;
         } catch (Exception | Error e) {
             // Also errors like OutOfMemoryError: they only affect this job, and the user has to see them.
             error = "Unexpected error: " + e;
@@ -286,7 +305,9 @@ public class PackagingService {
             } else {
                 workDirectory.delete(job.uploads());
             }
-            history.add(job.id(), new JobHistory.Entry(result, job.log().linesFrom(0)));
+            Job.Summary summary = job.summary();
+            history.add(job.id(), new JobHistory.Entry(job.user(), summary.goal(), summary.name(), summary.created(), result,
+                    job.log().linesFrom(0)));
             job.status(result);
         }
     }

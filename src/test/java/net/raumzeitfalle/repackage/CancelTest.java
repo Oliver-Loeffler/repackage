@@ -13,6 +13,8 @@ import java.io.UncheckedIOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.PosixFilePermissions;
+import java.time.Instant;
+import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -197,6 +199,49 @@ class CancelTest {
         Files.delete(HANG);
         String next = submit("jobs", new byte[1]);
         assertEquals("SUCCEEDED", await(next, state -> state.getBoolean("finished")).getString("status"));
+    }
+
+    @Test
+    void usersOnlySeeTheirOwnJobs() throws Exception {
+        String running = submit("jobs", new byte[1]);
+        await(running, state -> state.getString("lines.text").contains("wixl hangs"));
+        String waiting = submit("bundles", new byte[1]);
+        String other = TestLogin.as(TestLogin.ADMINISTRATOR)
+                .multiPart("config", "config.json", configWithFile(json, 1), "application/json")
+                .multiPart("app", "app.exe", new byte[1]).post("/api/jobs").then().statusCode(200).extract().path("id");
+
+        // TestLogin uses a new session for each request of another user, as another computer does.
+        assertEquals(List.of(waiting + " BUNDLE My App 1.2.3 QUEUED", running + " INSTALLER My App 1.2.3 RUNNING"),
+                jobs(TestLogin.USER).subList(0, 2));
+        assertEquals(other + " INSTALLER My App 1.2.3 QUEUED", jobs(TestLogin.ADMINISTRATOR).getFirst());
+        assertFalse(jobs(TestLogin.USER).toString().contains(other));
+        assertFalse(jobs(TestLogin.ADMINISTRATOR).toString().contains(running));
+
+        maintain("stop-jobs");
+        await(running, state -> state.getBoolean("finished"));
+        send(running, "restart", 204);
+        assertEquals(running + " INSTALLER My App 1.2.3 RUNNING", awaitRunning(running), "not the status in the history");
+        maintain("stop-jobs");
+        await(running, state -> state.getBoolean("finished"));
+        maintain("delete-files");
+
+        assertEquals(List.of(waiting + " BUNDLE My App 1.2.3 CANCELLED", running + " INSTALLER My App 1.2.3 CANCELLED"),
+                jobs(TestLogin.USER).subList(0, 2));
+        assertEquals(other + " INSTALLER My App 1.2.3 CANCELLED", jobs(TestLogin.ADMINISTRATOR).getFirst());
+    }
+
+    private static String awaitRunning(String id) throws InterruptedException {
+        await(id, state -> state.getString("lines.text").contains("wixl hangs"));
+        return jobs(TestLogin.USER).get(1);
+    }
+
+    private static List<String> jobs(String user) {
+        List<Map<String, String>> jobs = TestLogin.as(user).get("/api/jobs").then().statusCode(200).extract().jsonPath()
+                .getList("$");
+        assertEquals(jobs.stream().map(job -> Instant.parse(job.get("created"))).sorted(Comparator.reverseOrder()).toList(),
+                jobs.stream().map(job -> Instant.parse(job.get("created"))).toList());
+        return jobs.stream().map(job -> String.join(" ", job.get("id"), job.get("goal"), job.get("name"), job.get("status")))
+                .toList();
     }
 
     private static JsonPath maintain(String action) {

@@ -129,7 +129,12 @@ The browser downloads it as soon as it is complete. It also works if no ZIP file
 therefore no SHA256: `build.sh` writes the file next to the MSI that it builds. `wixl` stores a new ID and the time in each
 MSI, so the one from the bundle never has the same SHA256 as the one from the tab *Build*.
 
-If there are several jobs, the tab *Build* has a list to switch between them.
+The tab *Build* has a list of all installers and bundles that you have built, to switch between them. The server stores it for
+each user, so it is the same on every computer and after a restart. The results can only be downloaded as long as the
+server [keeps them](#disk-space), after that the list still has the logs. Other users do not see your jobs in their list, but
+everyone who is logged in can open one with its address (`#job=…`), for example to help with a problem.
+
+Older versions of Repackage did not store who had started a job. Only administrators see these jobs in their list.
 
 *Cancel job* stops a job that is waiting or running, for an MSI as well as for a bundle. Everything that it has created is
 deleted, but the uploaded files stay on the server. *Restart job* starts it again with the same settings and files, without
@@ -328,8 +333,9 @@ Uploads and jobs are stored in `repackage.work-dir`, by default `/var/tmp/repack
   (24 hours), but not longer than the application runs.
 - When a job is cancelled, its uploads stay for the same time, so that it can be restarted. Everything else except for the
   log is deleted.
-- The logs of ended jobs are kept in the folder `history`, also after their files were deleted and after a restart. So the
-  tab *Build* can still show them. If there are more than `repackage.max-job-logs` (500), the oldest ones are deleted.
+- The logs of ended jobs are kept in the folder `history`, also after their files were deleted and after a restart. The list
+  on the tab *Build* consists of them. If a user has more than `repackage.max-job-logs` (500), the oldest ones of this user are
+  deleted.
 - The start deletes all other files that are left from a previous run, for example after a crash or power failure. It does
   not do that while another instance uses the same directory; each one holds a lock on the file `lock` there.
 - The tab *Maintenance* shows the free and used space. *Delete temporary files* deletes the files of all jobs that have

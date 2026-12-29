@@ -40,6 +40,7 @@ import net.raumzeitfalle.repackage.config.InstallerConfig;
 import net.raumzeitfalle.repackage.config.Payload;
 import net.raumzeitfalle.repackage.config.Problem;
 
+import io.quarkus.security.identity.SecurityIdentity;
 import tools.jackson.core.JacksonException;
 import tools.jackson.databind.json.JsonMapper;
 
@@ -66,10 +67,12 @@ public class ApiResource {
 
     private final PackagingService packaging;
     private final JsonMapper json;
+    private final SecurityIdentity identity;
 
-    ApiResource(PackagingService packaging, JsonMapper json) {
+    ApiResource(PackagingService packaging, JsonMapper json, SecurityIdentity identity) {
         this.packaging = packaging;
         this.json = json;
+        this.identity = identity;
     }
 
     /**
@@ -130,7 +133,19 @@ public class ApiResource {
         if (config == null) {
             throw new BadRequestException("The part \"" + CONFIG_KEY + "\" is missing");
         }
-        return new JobCreated(packaging.submit(goal, config, files).id());
+        return new JobCreated(packaging.submit(goal, config, files, user()).id());
+    }
+
+    private String user() {
+        return identity.getPrincipal().getName();
+    }
+
+    /** The jobs of the user who sends the request, the newest one first. */
+    @GET
+    @jakarta.ws.rs.Path("/jobs")
+    public List<Job.Summary> jobs() throws IOException {
+        // Nobody knows whose jobs those from older versions are, so only administrators see them.
+        return packaging.jobs(user(), identity.hasRole(Roles.ADMINISTRATOR));
     }
 
     @GET
