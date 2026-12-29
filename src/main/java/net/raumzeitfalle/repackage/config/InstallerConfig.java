@@ -2,9 +2,13 @@ package net.raumzeitfalle.repackage.config;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.function.Function;
+import java.util.stream.Stream;
 
 import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+import com.fasterxml.jackson.annotation.JsonInclude;
 
 /**
  * Everything the user enters in the front end. A saved configuration is this structure as JSON, see
@@ -253,9 +257,23 @@ public record InstallerConfig(
         }
     }
 
-    /** Reference to an uploaded file: {@code key} is the name of the part in the multipart request. */
+    /**
+     * Reference to an uploaded file.
+     *
+     * @param key the name of the part in the multipart request
+     * @param content the file itself with the encoding Base64. Only a saved configuration has it, and only for the
+     *        {@link InstallerConfig#images}. Otherwise it is null
+     */
     @JsonIgnoreProperties(ignoreUnknown = true)
-    public record Upload(String key, String fileName) {
+    public record Upload(String key, String fileName, @JsonInclude(JsonInclude.Include.NON_NULL) String content) {
+        public Upload(String key, String fileName) {
+            this(key, fileName, null);
+        }
+
+        private static Upload withContent(Upload upload, Map<String, String> contents) {
+            return upload == null || !contents.containsKey(upload.key) ? upload
+                    : new Upload(upload.key, upload.fileName, contents.get(upload.key));
+        }
     }
 
     @JsonIgnoreProperties(ignoreUnknown = true)
@@ -322,6 +340,29 @@ public record InstallerConfig(
         return new InstallerConfig(name, manufacturer, version, upgradeCode, scope, arch, userLocation, subdirectory,
                 startMenuFolder, fileName, iconPath, iconUpload, shortcuts, environment, extras, fonts, executions, cleanup,
                 features, featureFolders, dialogs, packaging, new Zip(zip.fileName(), zip.stripRoot(), entries));
+    }
+
+    /**
+     * The uploaded icons and the uploaded images for the dialogs. They are small and belong to the settings, so a saved
+     * configuration contains them, unlike all other files.
+     */
+    public List<Upload> images() {
+        return Stream.concat(iconFields().stream().map(field -> field.choice().iconUpload()),
+                Stream.of(dialogs.banner(), dialogs.background())).filter(Objects::nonNull).toList();
+    }
+
+    /** @param contents the {@link Upload#content} of the {@link #images} by the {@link Upload#key} */
+    public InstallerConfig withImages(Map<String, String> contents) {
+        List<Shortcut> shortcutsWithIcons = shortcuts.stream()
+                .map(s -> new Shortcut(s.name(), s.type(), s.target(), s.arguments(), s.description(), s.iconPath(),
+                        Upload.withContent(s.iconUpload(), contents), s.feature()))
+                .toList();
+        Dialogs dialogsWithImages = new Dialogs(dialogs.wizard(), dialogs.directoryChoice(),
+                Upload.withContent(dialogs.banner(), contents), Upload.withContent(dialogs.background(), contents),
+                dialogs.licenseText(), dialogs.licenseFile());
+        return new InstallerConfig(name, manufacturer, version, upgradeCode, scope, arch, userLocation, subdirectory,
+                startMenuFolder, fileName, iconPath, Upload.withContent(iconUpload, contents), shortcutsWithIcons,
+                environment, extras, fonts, executions, cleanup, features, featureFolders, dialogsWithImages, packaging, zip);
     }
 
     public boolean perMachine() {

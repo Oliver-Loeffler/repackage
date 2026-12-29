@@ -19,6 +19,7 @@ import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.security.MessageDigest;
+import java.util.Base64;
 import java.util.HexFormat;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -92,8 +93,8 @@ class PackagingTest {
     void savedConfigurationCanBeOpenedAgain() throws Exception {
         InstallerConfig config = TestConfigs.withIcon(config(Scope.PER_USER, List.of(),
                 List.of(new EnvironmentVariable("OPTS", "--a -->\"<&$x", EnvironmentMode.SET, "Docs")), List.of(),
-                new Dialogs(true, false, null, null, "Line 1\nLine --- 2", null), TestConfigs.zip(true, "app/a.txt")),
-                "img/logo.svg", new Upload("icon", "logo.png"));
+                new Dialogs(true, false, new Upload("banner", "b.png"), null, "Line 1\nLine --- 2", null),
+                TestConfigs.zip(true, "app/a.txt")), "img/logo.svg", new Upload("icon", "logo.png", "iVBORw=="));
         config = TestConfigs.withFeatureFolders(TestConfigs.withFeatures(config,
                 new Feature("Docs", "Documentation", "The user guide", false)), "docs", "Docs", "docs/license", "");
 
@@ -103,6 +104,11 @@ class PackagingTest {
                 .asByteArray();
 
         assertEquals(config, json.readValue(saved, InstallerConfig.class));
+        assertEquals(1, contents(saved), "only files that are part of the configuration have the field");
+    }
+
+    private static long contents(byte[] configuration) {
+        return new String(configuration, StandardCharsets.UTF_8).lines().filter(line -> line.contains("\"content\"")).count();
     }
 
     @Test
@@ -192,19 +198,20 @@ class PackagingTest {
     @Test
     void bundleBuildsTheInstaller() throws Exception {
         assumeWixl();
-        InstallerConfig config = TestConfigs.withExecutions(config(Scope.PER_MACHINE,
+        InstallerConfig config = TestConfigs.withExecutions(TestConfigs.withIcon(config(Scope.PER_MACHINE,
                 List.of(new Shortcut("App", ShortcutType.FILE, "bin/app.exe", "", "", "", new Upload("icon", "app.ico"), ""),
                         new Shortcut("Help", ShortcutType.URL, "https://example.org/", "", "", "", null, "")),
                 List.of(new EnvironmentVariable("APP_HOME", "[INSTALLDIR]", EnvironmentMode.SET, "")),
                 List.of(new ExtraItem("cönf/ä.txt", false, 3, new Upload("extra", "x.txt"), "")),
                 new Dialogs(true, false, new Upload("banner", "b n.png"), new Upload("background", "bg.png"), "",
                         new Upload("license", "l.txt")),
-                null), new Execution("bin/app.exe", "--init", FailureMode.CANCEL, true, ""));
+                null), "", new Upload("logo", "logo.png")), new Execution("bin/app.exe", "--init", FailureMode.CANCEL, true, ""));
         byte[] license = "My license".getBytes(StandardCharsets.UTF_8);
+        byte[] icon = { 0, 0, 1, 0, 0, 0 };
 
         Path bundle = unpackBundle(run("/api/bundles", config, Map.of(
                 "zip", zip(Map.of("app/bin/app.exe", "exe", "app/A$B.class", "")),
-                "icon", new byte[] { 0, 0, 1, 0, 0, 0 }, "extra", "new".getBytes(StandardCharsets.UTF_8),
+                "icon", icon, "logo", png(), "extra", "new".getBytes(StandardCharsets.UTF_8),
                 "banner", png(), "background", png(), "license", license), true));
 
         assertEquals("new", Files.readString(bundle.resolve("payload/cönf/ä.txt")));
@@ -219,10 +226,16 @@ class PackagingTest {
         InstallerConfig saved = json.readValue(bundle.resolve(configFile).toFile(), InstallerConfig.class);
         assertEquals(Set.of("app/bin/app.exe", "app/A$B.class"),
                 saved.zip().entries().stream().map(ZipItem::path).collect(Collectors.toSet()));
-        assertEquals(config.shortcuts(), saved.shortcuts());
         assertEquals(config.extras(), saved.extras());
         assertEquals(config.executions(), saved.executions());
-        assertEquals(config.dialogs(), saved.dialogs());
+        // It contains the icons and images, but no other files.
+        String png = Base64.getEncoder().encodeToString(png());
+        assertEquals(new Upload("logo", "logo.png", png), saved.iconUpload());
+        assertEquals(List.of(new Shortcut("App", ShortcutType.FILE, "bin/app.exe", "", "", "",
+                new Upload("icon", "app.ico", "AAABAAAA"), ""), config.shortcuts().get(1)), saved.shortcuts());
+        assertEquals(new Dialogs(true, false, new Upload("banner", "b n.png", png), new Upload("background", "bg.png", png),
+                "", new Upload("license", "l.txt")), saved.dialogs());
+        assertEquals(4, contents(Files.readAllBytes(bundle.resolve(configFile))));
         assertTrue(Files.readString(bundle.resolve("README.txt")).contains("\n  " + configFile + "\n"));
         assertFalse(Files.readString(bundle.resolve("main.wxs")).contains("upgradeCode"));
 

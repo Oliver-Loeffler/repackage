@@ -113,8 +113,12 @@ which `sha256sum -c` can check. In Windows, compare it with the output of `Get-F
 files, the ZIP file also contains it. It only covers the MSI, not the cabinets.
 
 *Save configuration* downloads all settings as `<name>-<version>.repackage.json`, and *Open configuration* reads such a
-file. The selected files are not part of it and have to be selected again. Characters that are not safe in file names
-are replaced, for example `My App` 1.2.3 is saved as `My-App-1.2.3.repackage.json`.
+file. Characters that are not safe in file names are replaced, for example `My App` 1.2.3 is saved as
+`My-App-1.2.3.repackage.json`.
+
+Uploaded icons, the banner image and the background image are part of the file, as Base64 in the field `content`. All other
+files are not, for example the ZIP file, additional files, fonts and the license file. They have to be selected again. The
+same applies to the images in configurations from older versions of Repackage.
 
 *New* in the panel *Application* starts from scratch: it removes all selected files, sets all settings to their defaults and
 creates a new installer UUID. Jobs that were already submitted continue, and their results stay on the tab *Build*.

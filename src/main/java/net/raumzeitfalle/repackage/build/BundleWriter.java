@@ -4,6 +4,8 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.Base64;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -57,7 +59,8 @@ class BundleWriter {
                 .data("showChecksum", BuildCommands.toShell(List.of("cat", checksumFile)))
                 .data("message", BuildCommands.toShell(List.of("echo", "Created " + output))).render());
         String configFile = FileNames.configuration(config);
-        Files.write(job.sources().resolve(configFile), json.writerWithDefaultPrettyPrinter().writeValueAsBytes(config));
+        Files.write(job.sources().resolve(configFile),
+                json.writerWithDefaultPrettyPrinter().writeValueAsBytes(withImages(config, uploads)));
         Files.writeString(job.sources().resolve("README.txt"), readme
                 .data("config", config, "commands", commands, "output", output, "configFile", configFile)
                 .data("checksumFile", checksumFile)
@@ -88,6 +91,17 @@ class BundleWriter {
         }
 
         Archives.zip(job.sources(), job.baseName(), job.bundleFile(), true, Set.of(SCRIPT, TOOLS_SCRIPT));
+    }
+
+    /** The front end does the same for "Save configuration". */
+    private static InstallerConfig withImages(InstallerConfig config, Map<String, Path> uploads) throws IOException {
+        Map<String, String> contents = new HashMap<>();
+        for (Upload image : config.images()) {
+            if (uploads.containsKey(image.key())) {
+                contents.put(image.key(), Base64.getEncoder().encodeToString(Files.readAllBytes(uploads.get(image.key()))));
+            }
+        }
+        return config.withImages(contents);
     }
 
     /** Images and licenses are converted for the installer, so the uploaded files are added as well. */

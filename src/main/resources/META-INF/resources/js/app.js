@@ -13,7 +13,8 @@ const DOCUMENTS = /\.(chm|pdf|html?|txt|md|rtf|docx?)$/i;
 
 /**
  * The parts of the configuration that are not plain input fields. Selected files are File objects in here; a "fileName"
- * without a "file" comes from an opened configuration, and the user has to select that file again. A "feature" is one of the
+ * without a "file" comes from an opened configuration, and the user has to select that file again. Icons and images are a
+ * part of the configuration, so they only have to be selected again if it is from an older version. A "feature" is one of the
  * objects in the list of features, so that nothing loses its feature if the name or the ID changes.
  */
 const emptyState = () => ({
@@ -681,8 +682,14 @@ function renderDialogFile(key, inputId) {
       preview.removeAttribute('src');
     }
   }
+  const input = $(inputId);
   if (!upload?.file) {
-    $(inputId).value = '';
+    input.value = '';
+  } else if (input.files[0] !== upload.file) {
+    // The file is from an opened configuration. Otherwise the browser would show that none is selected.
+    const files = new DataTransfer();
+    files.items.add(upload.file);
+    input.files = files.files;
   }
 }
 
@@ -763,22 +770,48 @@ function collect() {
   return { config, uploads };
 }
 
+/** The references to the uploaded icons and dialog images, which are a part of saved configurations. */
+const images = config => [config.iconUpload, ...config.shortcuts.map(shortcut => shortcut.iconUpload),
+  config.dialogs.banner, config.dialogs.background].filter(upload => upload);
+
+function toBase64(file) {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.addEventListener('load', () => resolve(reader.result.slice(reader.result.indexOf(',') + 1)));
+    reader.addEventListener('error', () => reject(new Error(`${file.name} cannot be read. If it has changed, select it again`)));
+    reader.readAsDataURL(file); // the part after the comma is the content
+  });
+}
+
+/** @returns null if the configuration does not contain the file, or if it is damaged */
+function fromBase64({ content, fileName }) {
+  if (typeof content !== 'string') {
+    return null;
+  }
+  try {
+    return new File([Uint8Array.from(atob(content), char => char.charCodeAt(0))], fileName);
+  } catch {
+    return null;
+  }
+}
+
 function apply(config) {
   TEXT_FIELDS.forEach(id => { if (config[id] != null) $(id).value = config[id]; });
   $('fileName').value = config.fileName ?? ''; // older configurations do not have it
   document.querySelector(`input[name=scope][value=${config.scope === 'PER_MACHINE' ? 'PER_MACHINE' : 'PER_USER'}]`).checked = true;
   const missing = upload => upload ? { file: null, fileName: upload.fileName } : null;
+  const image = upload => upload ? { file: fromBase64(upload), fileName: upload.fileName } : null;
   state.zip = { file: null, fileName: config.zip.fileName, entries: config.zip.entries };
   $('zip-file').value = '';
   $('strip-root').checked = config.zip.stripRoot;
-  state.application = { iconPath: config.iconPath ?? '', icon: missing(config.iconUpload) };
+  state.application = { iconPath: config.iconPath ?? '', icon: image(config.iconUpload) };
   // Older configurations do not have all of these lists.
   state.features = config.features ?? [];
   const withFeature = item => ({ ...item, feature: state.features.find(({ id }) => id === item.feature) ?? null });
   state.featureFolders = (config.featureFolders ?? []).map(withFeature);
   state.environment = config.environment.map(withFeature);
   state.shortcuts = config.shortcuts.map(withFeature)
-    .map(({ iconUpload, ...shortcut }) => ({ ...shortcut, icon: missing(iconUpload) }));
+    .map(({ iconUpload, ...shortcut }) => ({ ...shortcut, icon: image(iconUpload) }));
   state.extras = config.extras.map(withFeature).map(({ upload, ...item }) => ({ ...item, ...missing(upload) }));
   state.fonts = (config.fonts ?? []).map(withFeature).map(({ upload, ...item }) => ({ ...item, file: null }));
   state.executions = (config.executions ?? []).map(withFeature);
@@ -790,8 +823,8 @@ function apply(config) {
   $('cabinets').value = config.packaging?.cabinets ?? 'AUTO';
   $('remove-pdb').checked = config.packaging?.removePdb === true;
   $('strip-debug').checked = config.packaging?.stripDebug === true;
-  state.banner = missing(config.dialogs.banner);
-  state.background = missing(config.dialogs.background);
+  state.banner = image(config.dialogs.banner);
+  state.background = image(config.dialogs.background);
   state.licenseFile = missing(config.dialogs.licenseFile);
   render();
 }
@@ -873,14 +906,22 @@ async function post(url, config) {
 
 $('save').addEventListener('click', async () => {
   try {
-    const { config } = collect();
+    const { config, uploads } = collect();
     const response = await post('/api/configuration', config);
     // The server creates the name, because a bundle contains a file with the same one.
     const name = decodeURIComponent(response.headers.get('Content-Disposition').match(/filename\*=UTF-8''([^;]+)/)[1]);
-    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(await response.blob()), download: name });
+    const saved = await response.json();
+    for (const upload of images(saved)) {
+      const file = uploads.get(upload.key);
+      if (file) {
+        upload.content = await toBase64(file);
+      }
+    }
+    const blob = new Blob([JSON.stringify(saved, null, 2)], { type: 'application/json' });
+    const link = Object.assign(document.createElement('a'), { href: URL.createObjectURL(blob), download: name });
     link.click();
     setTimeout(() => URL.revokeObjectURL(link.href), 10_000);
-    message(`Saved as ${name}. The selected files are not part of it.`);
+    message(`Saved as ${name}. Uploaded icons and dialog images are included, the other selected files are not.`);
   } catch (e) {
     message(`Cannot save: ${e.message}`, true);
   }
@@ -916,7 +957,7 @@ $('open-file').addEventListener('change', async event => {
   try {
     apply(parseConfiguration(await file.text()));
     clearProblems();
-    message(`Opened ${file.name}. Select the files again before you submit it.`);
+    message(`Opened ${file.name}.${missingFiles().length > 0 ? ' Select the missing files again before you submit it.' : ''}`);
   } catch (e) {
     message(`Cannot open ${file.name}: ${e.message}`, true);
   }
