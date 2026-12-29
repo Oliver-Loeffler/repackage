@@ -66,8 +66,14 @@ public class WixGenerator {
     /** Windows allows 1600 components for each feature. */
     private static final int FEATURE_COMPONENTS = 1000;
 
-    /** Between PublishProduct (6400) and InstallFinalize (6600), when the files and all settings are in place. */
-    private static final int FIRST_EXECUTION = 6500;
+    /**
+     * After RegisterFonts (5300), when the files and all settings are in place, but before RegisterUser (6000). Without
+     * administrator rights, Windows cannot undo what the actions from there to PublishProduct (6400) have registered. If a
+     * program failed after them, the application would stay in the list of installed apps without its files. See
+     * https://github.com/wixtoolset/issues/issues/8574
+     */
+    private static final int FIRST_EXECUTION = 5500;
+    /** Between PublishProduct (6400) and InstallFinalize (6600). */
     private static final int FIRST_CLEANUP = 6490;
     /** Not when the old version is removed during an upgrade, because the new one may need the files. */
     private static final String UNINSTALL = "REMOVE=\"ALL\" AND NOT UPGRADINGPRODUCTCODE";

@@ -288,13 +288,17 @@ class PackagingTest {
         Map<String, List<String>> sequence = table(msi, "InstallExecuteSequence").stream()
                 .collect(Collectors.toMap(row -> row[0], row -> List.of(row[1], row[2])));
         for (int i = 0; i < 3; i++) {
-            assertEquals(List.of(i == 0 ? "NOT Installed OR REINSTALL" : "NOT Installed", "" + (6500 + i)),
+            assertEquals(List.of(i == 0 ? "NOT Installed OR REINSTALL" : "NOT Installed", "" + (5500 + i)),
                     sequence.get("Execution" + (i + 1)));
         }
-        for (String before : List.of("InstallFiles", "DuplicateFiles", "WriteRegistryValues", "PublishProduct")) {
-            assertTrue(Integer.parseInt(sequence.get(before).get(1)) < 6500, before);
+        for (String before : List.of("InstallFiles", "DuplicateFiles", "WriteRegistryValues")) {
+            assertTrue(Integer.parseInt(sequence.get(before).get(1)) < 5500, before);
         }
-        assertTrue(Integer.parseInt(sequence.get("InstallFinalize").get(1)) > 6502);
+        // Windows cannot undo these ones without administrator rights if a program fails. There may be 99 programs.
+        for (String after : List.of("RegisterUser", "RegisterProduct", "PublishFeatures", "PublishProduct",
+                "InstallFinalize")) {
+            assertTrue(Integer.parseInt(sequence.get(after).get(1)) > 5500 + 98, after);
+        }
     }
 
     @ParameterizedTest

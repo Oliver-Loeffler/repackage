@@ -203,6 +203,10 @@ have to run then, and with which arguments. For example, `python.exe` with
   used in the arguments, other names in square brackets are rejected. The folder ends with a backslash, which must not be
   followed by a quotation mark: `"[INSTALLDIR]."` works.
 - If a program ends with an exit code other than 0, Windows undoes the installation, or continues if that is selected.
+  Files that the programs have created until then stay.
+- The programs run before Windows registers the application. In per-user packages, Windows cannot undo the registration if a
+  later step fails ([WiX issue 8574](https://github.com/wixtoolset/issues/issues/8574)): the application would stay in the
+  list of installed apps without its files.
 - Per-user packages run the programs with the permissions of the user. Per-machine packages run them as the user SYSTEM, so
   they must not ask for anything.
 - Console programs open a window as long as they run.
