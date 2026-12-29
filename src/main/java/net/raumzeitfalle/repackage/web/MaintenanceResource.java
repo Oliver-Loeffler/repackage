@@ -14,7 +14,10 @@ import net.raumzeitfalle.repackage.build.PackagingService.Overview;
 
 import io.quarkus.security.identity.SecurityIdentity;
 
-/** For the tab "Maintenance". Every request returns the state after it. Only administrators may change anything. */
+/**
+ * For the tab "Maintenance". Every request returns the state after it. Only administrators may change anything that affects
+ * other users.
+ */
 @Path("/api/maintenance")
 @Produces(MediaType.APPLICATION_JSON)
 public class MaintenanceResource {
@@ -37,6 +40,15 @@ public class MaintenanceResource {
     @Path("/delete-files")
     public Overview deleteFiles() throws IOException {
         packaging.deleteEndedJobs();
+        return packaging.overview();
+    }
+
+    /** Every user may do that, because it only deletes the own jobs. */
+    @POST
+    @Path("/empty-history")
+    public Overview emptyHistory() throws IOException {
+        // The same jobs as in the list that this user sees.
+        packaging.deleteHistory(identity.getPrincipal().getName(), identity.hasRole(Roles.ADMINISTRATOR));
         return packaging.overview();
     }
 

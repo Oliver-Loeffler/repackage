@@ -35,10 +35,11 @@ let listTimer = null;
 /** Increased with each request for the list, to ignore the answers to those before. */
 let listRequest = 0;
 
-const isActive = status => ['QUEUED', 'RUNNING', 'CANCELLING'].includes(status);
+export const isActive = status => ['QUEUED', 'RUNNING', 'CANCELLING'].includes(status);
 
 function label(job) {
-  const time = new Date(job.created).toLocaleString([], { dateStyle: 'medium', timeStyle: 'short' });
+  // The same on every computer: 29 Dec 2026, 17:42:05. The language of the browser could result in AM and PM.
+  const time = new Date(job.created).toLocaleString('en-GB', { dateStyle: 'medium', timeStyle: 'medium' });
   // Jobs from older versions have no goal, and those that never started have no name.
   return [time, GOALS[job.goal]?.label, job.name || `Job ${job.id.slice(0, 8)}`, LABELS[job.status]].filter(text => text)
     .join(' – ');
@@ -53,14 +54,16 @@ function renderJobs() {
   // The list may be open, so the entries must not be replaced if only a status is different.
   jobs.forEach((job, i) => { select.options[i].textContent = label(job); });
   select.selectedIndex = jobs.findIndex(job => job.id === current);
-  if (current === null && jobs.length > 0 && $('build-badge').hidden) {
-    $('build-status').textContent = 'Select a job to see its output';
+  if (current === null && $('build-badge').hidden) {
+    $('build-status').textContent = jobs.length > 0 ? 'Select a job to see its output' : 'Your build history is empty';
   }
 }
 
 /**
  * Gets the list from the server, also with the jobs that the user has started on another computer. That is repeated as long
  * as some of them have not ended and the tab is visible, but not longer, because the session would never end then.
+ *
+ * @returns the jobs
  */
 export async function loadJobs() {
   const own = ++listRequest;
@@ -70,6 +73,10 @@ export async function loadJobs() {
     if (isLoggedIn(response) && response.ok) {
       const list = await response.json();
       if (own === listRequest) {
+        const isShown = job => job.id === current;
+        if (jobs.some(isShown) && !list.some(isShown)) {
+          showNothing(); // the user has emptied the history, maybe on another computer
+        }
         jobs = list;
         renderJobs();
       }
@@ -80,6 +87,7 @@ export async function loadJobs() {
   if (own === listRequest && jobs.some(job => isActive(job.status)) && !$('view-build').hidden) {
     listTimer = setTimeout(loadJobs, LIST_INTERVAL);
   }
+  return jobs;
 }
 
 window.addEventListener('focus', () => {
@@ -180,6 +188,15 @@ function reset() {
   showActions(null);
   $('console').replaceChildren();
   $('artifacts').hidden = true;
+}
+
+function showNothing() {
+  current = null;
+  view++; // ends the loop for the job that was shown
+  reset();
+  $('build-badge').hidden = true;
+  $('build-status').className = 'text-body-secondary';
+  history.replaceState(null, '', location.pathname);
 }
 
 const pause = () => new Promise(resolve => setTimeout(resolve, POLL_INTERVAL));

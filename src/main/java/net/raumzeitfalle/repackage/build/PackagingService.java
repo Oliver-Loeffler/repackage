@@ -19,6 +19,7 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.ThreadPoolExecutor;
 import java.util.concurrent.TimeUnit;
 import java.util.function.Consumer;
+import java.util.function.Predicate;
 import java.util.stream.Collectors;
 
 import jakarta.enterprise.context.ApplicationScoped;
@@ -108,6 +109,18 @@ public class PackagingService {
         jobs.values().stream().filter(job -> job.user().equals(user))
                 .forEach(job -> result.put(job.id(), job.summary()));
         return result.values().stream().sorted(Comparator.comparing(Job.Summary::created).reversed()).toList();
+    }
+
+    /**
+     * Deletes the jobs in the list of a user that have ended, with their results, uploads and logs. Those that are waiting or
+     * running stay.
+     *
+     * @param withoutUser also the jobs from older versions, which did not store the user
+     */
+    public void deleteHistory(String user, boolean withoutUser) throws IOException {
+        deleteEndedJobs(job -> job.user().equals(user));
+        // A job that is just ending is already in the history, but its files still exist.
+        history.delete(user, withoutUser, jobs::containsKey);
     }
 
     /** Checks whether the goal can be reached with this configuration and the available tools. */
@@ -547,19 +560,19 @@ public class PackagingService {
     @Scheduled(every = "1h")
     void deleteOldJobs() throws IOException {
         Instant limit = Instant.now().minus(settings.retention());
-        deleteEndedJobs(limit);
+        deleteEndedJobs(job -> !workDirectory.isNewerThan(limit, job.directory()));
         // Leftovers that do not belong to a job any more.
         workDirectory.deleteOlderThan(limit, directory -> jobs.containsKey(id(directory)));
     }
 
     /** Deletes all jobs that have ended, with their results and uploads. Only the history still has their logs. */
     public void deleteEndedJobs() {
-        deleteEndedJobs(Instant.MAX);
+        deleteEndedJobs(job -> true);
     }
 
-    private void deleteEndedJobs(Instant limit) {
+    private void deleteEndedJobs(Predicate<Job> selected) {
         for (Job job : jobs.values()) {
-            if (!workDirectory.isNewerThan(limit, job.directory()) && job.discard()) {
+            if (selected.test(job) && job.discard()) {
                 jobs.remove(job.id());
                 workDirectory.delete(job.directory());
             }

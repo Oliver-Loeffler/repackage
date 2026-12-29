@@ -90,7 +90,7 @@ Everyone needs one of these roles, otherwise the server rejects all requests aft
 
 | Role     | Permissions                                                                                         |
 |----------|-----------------------------------------------------------------------------------------------------|
-| `users`  | Everything except for the actions on the tab *Maintenance*. The tab shows them the current state only. |
+| `users`  | Everything except for the actions on the tab *Maintenance* that affect other users                  |
 | `admins` | Everything, also *Delete temporary files*, *Stop all jobs* and *Start maintenance mode*              |
 
 A session ends after eight hours without a request (`quarkus.http.auth.form.timeout`), when the browser is closed, and when
@@ -135,6 +135,10 @@ server [keeps them](#disk-space), after that the list still has the logs. Other 
 everyone who is logged in can open one with its address (`#job=…`), for example to help with a problem.
 
 Older versions of Repackage did not store who had started a job. Only administrators see these jobs in their list.
+
+*Empty build history* on the tab *Maintenance* deletes all of your own jobs that have ended, with their logs, results and
+uploaded files. This cannot be undone. Jobs that are waiting or running stay, and the jobs of other users are not affected. If
+an administrator does that, the jobs from older versions are deleted as well.
 
 *Cancel job* stops a job that is waiting or running, for an MSI as well as for a bundle. Everything that it has created is
 deleted, but the uploaded files stay on the server. *Restart job* starts it again with the same settings and files, without
@@ -335,7 +339,7 @@ Uploads and jobs are stored in `repackage.work-dir`, by default `/var/tmp/repack
   log is deleted.
 - The logs of ended jobs are kept in the folder `history`, also after their files were deleted and after a restart. The list
   on the tab *Build* consists of them. If a user has more than `repackage.max-job-logs` (500), the oldest ones of this user are
-  deleted.
+  deleted. *Empty build history* on the tab *Maintenance* deletes all of them.
 - The start deletes all other files that are left from a previous run, for example after a crash or power failure. It does
   not do that while another instance uses the same directory; each one holds a lock on the file `lock` there.
 - The tab *Maintenance* shows the free and used space. *Delete temporary files* deletes the files of all jobs that have

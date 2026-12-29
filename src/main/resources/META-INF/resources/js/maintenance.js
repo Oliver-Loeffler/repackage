@@ -1,6 +1,6 @@
-// The tab "Maintenance": the disk space, and actions for the jobs of all users.
+// The tab "Maintenance": the disk space, actions for the jobs of all users, and the history of the own ones.
 
-import { refreshJob } from './build.js';
+import { isActive, loadJobs, refreshJob } from './build.js';
 import { formatSize } from './format.js';
 import { showMaintenanceMode } from './mode.js';
 import { isLoggedIn, SESSION_ENDED } from './session.js';
@@ -10,6 +10,8 @@ const $ = id => document.getElementById(id);
 const INTERVAL = 3000;
 let timer = null;
 let used = 0;
+/** The jobs of the user that have ended. */
+let endedJobs = [];
 
 function show(state) {
   used = state.used;
@@ -26,6 +28,12 @@ function show(state) {
     : state.running + state.waiting > 0 ? 'On, some jobs are not finished yet' : 'On, the application can be restarted';
   $('start-mode').disabled = state.maintenanceMode;
   showMaintenanceMode(state.maintenanceMode);
+}
+
+function showHistory(jobs) {
+  endedJobs = jobs.filter(job => !isActive(job.status));
+  $('ended-jobs').textContent = endedJobs.length;
+  $('empty-history').disabled = endedJobs.length === 0;
 }
 
 /**
@@ -46,6 +54,7 @@ async function load(method = 'GET', action = '') {
     }
     state = await response.json();
     show(state);
+    showHistory(await loadJobs());
     message('');
   } catch (e) {
     message(e instanceof TypeError ? 'The connection to the server failed' : e.message, true);
@@ -80,6 +89,21 @@ $('delete-files').addEventListener('click', async () => {
   if (state !== null) {
     message(`Deleted ${formatSize(Math.max(before - state.used, 0))}`);
     refreshJob();
+  }
+});
+
+$('empty-history').addEventListener('click', async () => {
+  // Jobs without a goal are from older versions, which did not store the user.
+  if (!confirm('Empty your build history?\n\nAll of your jobs that have ended are deleted, with their logs, results and '
+    + 'uploaded files. Installers and bundles that you have not downloaded yet are lost.'
+    + (endedJobs.some(job => !job.goal)
+      ? '\n\nThis includes the jobs from older versions of Repackage, which all administrators see.' : ''))) {
+    return;
+  }
+  $('empty-history').disabled = true;
+  const before = endedJobs.length;
+  if (await load('POST', '/empty-history') !== null) {
+    message(`Deleted ${before - endedJobs.length} jobs from your build history`);
   }
 });
 

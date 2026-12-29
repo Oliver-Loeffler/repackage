@@ -70,7 +70,7 @@ class LoginTest {
     @CsvSource({ "GET,/api/jobs", "GET,/api/jobs/x", "GET,/api/jobs/x/files/setup.msi", "POST,/api/validate", "POST,/api/configuration",
             "POST,//api/configuration", "POST,/api/jobs/x/cancel", "POST,/api/jobs/x/restart", "GET,/api/maintenance",
             "POST,/api/maintenance/delete-files", "POST,/api/maintenance/stop-jobs",
-            "POST,/api/maintenance/start-mode", "GET,/api/unknown" })
+            "POST,/api/maintenance/empty-history", "POST,/api/maintenance/start-mode", "GET,/api/unknown" })
     void requestsOfScriptsNeedLogin(String method, String path) {
         given().redirects().follow(false).urlEncodingEnabled(false).contentType(ContentType.JSON).request(method, path)
                 .then().statusCode(401).header("Location", (String) null);

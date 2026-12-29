@@ -230,6 +230,39 @@ class CancelTest {
         assertEquals(other + " INSTALLER My App 1.2.3 CANCELLED", jobs(TestLogin.ADMINISTRATOR).getFirst());
     }
 
+    @Test
+    void usersCanEmptyTheirHistory() throws Exception {
+        String cancelled = submit("jobs", new byte[1]);
+        String other = TestLogin.as(TestLogin.ADMINISTRATOR)
+                .multiPart("config", "config.json", configWithFile(json, 1), "application/json")
+                .multiPart("app", "app.exe", new byte[1]).post("/api/jobs").then().statusCode(200).extract().path("id");
+        maintain("stop-jobs");
+        await(cancelled, state -> state.getBoolean("finished"));
+        await(other, state -> state.getBoolean("finished"));
+        String running = submit("jobs", new byte[1]);
+        await(running, state -> state.getString("lines.text").contains("wixl hangs"));
+        String waiting = submit("bundles", new byte[1]);
+
+        given().post("/api/maintenance/empty-history").then().statusCode(200);
+
+        assertEquals(List.of(waiting + " BUNDLE My App 1.2.3 QUEUED", running + " INSTALLER My App 1.2.3 RUNNING"),
+                jobs(TestLogin.USER));
+        given().get("/api/jobs/" + cancelled).then().statusCode(404);
+        send(cancelled, "restart", 404);
+        assertFalse(jobDirectories().contains("job-" + cancelled));
+        assertEquals(other + " INSTALLER My App 1.2.3 CANCELLED", jobs(TestLogin.ADMINISTRATOR).getFirst());
+        assertEquals(List.of("build.log", "uploads"), files(other));
+
+        // Jobs that were not deleted end as usual, and are in the history then.
+        send(running, "cancel", 204);
+        await(waiting, state -> state.getBoolean("finished"));
+        assertEquals(List.of(waiting + " BUNDLE My App 1.2.3 SUCCEEDED", running + " INSTALLER My App 1.2.3 CANCELLED"),
+                jobs(TestLogin.USER));
+        given().post("/api/maintenance/empty-history").then().statusCode(200);
+        assertEquals(List.of(), jobs(TestLogin.USER));
+        assertFalse(jobs(TestLogin.ADMINISTRATOR).isEmpty());
+    }
+
     private static String awaitRunning(String id) throws InterruptedException {
         await(id, state -> state.getString("lines.text").contains("wixl hangs"));
         return jobs(TestLogin.USER).get(1);

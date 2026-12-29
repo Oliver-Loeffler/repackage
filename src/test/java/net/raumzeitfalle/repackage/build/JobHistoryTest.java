@@ -87,6 +87,24 @@ class JobHistoryTest {
         assertEquals(3, create(10).find(ids.get(0)).orElseThrow().lines().size());
     }
 
+    @Test
+    void deletesTheHistoryOfAUser() throws IOException {
+        List<String> ids = ids(4);
+        JobHistory history = create(10);
+        history.add(ids.get(0), entry("eva", Job.Status.FAILED));
+        history.add(ids.get(1), entry("eva", Job.Status.CANCELLED));
+        history.add(ids.get(2), entry("adam", Job.Status.FAILED));
+        history.add(ids.get(3), new Entry(null, null, null, null, Job.Status.FAILED, List.of())); // from an older version
+
+        history.delete("eva", false, ids.get(1)::equals);
+
+        assertEquals(List.of(summary(ids.get(1), Job.Status.CANCELLED)), history.list("eva", false));
+        assertEquals(List.of(false, true, true, true), ids.stream().map(id -> history.find(id).isPresent()).toList());
+
+        history.delete("eva", true, id -> false);
+        assertEquals(List.of(false, false, true, false), ids.stream().map(id -> history.find(id).isPresent()).toList());
+    }
+
     /** The limit applies to each user, so nobody loses the history because of the jobs of somebody else. */
     @Test
     void deletesTheOldestLogs() throws IOException {

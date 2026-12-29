@@ -22,6 +22,13 @@
     <button type="button" id="stop-jobs" class="btn btn-outline-secondary btn-sm" disabled{#if !administrator} hidden{/if}>Stop all jobs</button>
     <p class="form-text text-body-secondary mb-0"{#if !administrator} hidden{/if}>Stops the jobs of all users. Their uploaded files are kept, so each job can be restarted on the tab Build until the temporary files are deleted.</p>
 
+    <h3 class="h6 mt-4">Your build history</h3>
+    <dl class="row gx-2 mb-1">
+      <dt class="col-3 fw-normal">Ended jobs</dt><dd class="col-9 mb-2" id="ended-jobs"></dd>
+    </dl>
+    <button type="button" id="empty-history" class="btn btn-outline-secondary btn-sm" disabled>Empty build history…</button>
+    <p class="form-text text-body-secondary mb-0">Deletes all of your own jobs that have ended, with their logs, results and uploaded files. Your jobs that are waiting or running stay, and the jobs of other users are not affected.</p>
+
     <h3 class="h6 mt-4">Maintenance mode</h3>
     <dl class="row gx-2 mb-1">
       <dt class="col-3 fw-normal">Status</dt><dd class="col-9 mb-2" id="mode-status"></dd>

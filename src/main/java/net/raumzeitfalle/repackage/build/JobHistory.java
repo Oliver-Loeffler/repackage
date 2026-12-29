@@ -13,6 +13,7 @@ import java.util.List;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.function.Predicate;
 import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
@@ -123,6 +124,19 @@ public class JobHistory {
     synchronized List<Job.Summary> list(String user, boolean withoutUser) throws IOException {
         return scan().values().stream().filter(entry -> entry.job() != null)
                 .filter(entry -> entry.user() == null ? withoutUser : entry.user().equals(user)).map(Known::job).toList();
+    }
+
+    /**
+     * Deletes what {@link #list} returns.
+     *
+     * @param keep whether the job with this ID stays in the history
+     */
+    synchronized void delete(String user, boolean withoutUser, Predicate<String> keep) throws IOException {
+        for (Job.Summary job : list(user, withoutUser)) {
+            if (!keep.test(job.id())) {
+                Files.deleteIfExists(file(job.id()));
+            }
+        }
     }
 
     public Optional<Entry> find(String id) {
