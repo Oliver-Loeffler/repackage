@@ -1,7 +1,7 @@
 # Test suite
 
-All automated tests of Repackage as of commit `b3bb0dc`: 128 test methods in 19 classes. Many methods run several times
-with different values, so `mvn test` reports 348 tests. The manual tests on Windows are not part of this list.
+All automated tests of Repackage as of commit `c96daee`: 131 test methods in 19 classes. Many methods run several times
+with different values, so `mvn test` reports 352 tests. The manual tests on Windows are not part of this list.
 
 ## Test classes
 
@@ -20,16 +20,16 @@ for other features later, see the second table.
 | `WorkDirectoryTest` | 4 | 4 | Free disk space reliably | `a5e21f6` |
 | `FileLayoutTest` | 4 | 12 | Large packages | `0bad9b2` |
 | `PeFileTest` | 6 | 13 | Remove debug symbols | `7ea4712` |
-| `LoginTest` | 14 | 51 | Login | `483dbe8` |
+| `LoginTest` | 14 | 52 | Login | `483dbe8` |
 | `FileNamesTest` | 4 | 30 | Save the configuration as `<name>-<version>.repackage.json` | `bd7019d` |
 | `IconConverterTest` | 10 | 18 | Convert images to icons | `bd85832` |
-| `CancelTest` | 4 | 5 | Cancel and restart jobs | `1a1f94e` |
+| `CancelTest` | 5 | 6 | Cancel and restart jobs | `1a1f94e` |
 | `InterruptibleTest` | 2 | 2 | Cancel and restart jobs | `1a1f94e` |
 | `JobTest` | 4 | 4 | Maintenance tab, maintenance mode and roles | `9853b7b` |
 | `MaintenanceModeTest` | 1 | 1 | Maintenance tab, maintenance mode and roles | `9853b7b` |
-| `JobHistoryTest` | 3 | 7 | Keep the logs of old jobs | `c39dfa9` |
+| `JobHistoryTest` | 5 | 9 | Keep the logs of old jobs | `c39dfa9` |
 | `FontFileTest` | 3 | 8 | Install fonts | `d4abe58` |
-| **Total** | **128** | **348** | | |
+| **Total** | **131** | **352** | | |
 
 ¹ `UpstreamWixlTest` also runs the 29 methods of `PackagingTest` with the newer `wixl`. They are 38 of its 48 tests.
 
@@ -156,6 +156,7 @@ SVG images, and the result of `scripts/build-msitools.sh` for `UpstreamWixlTest`
 | `CancelTest` | `runningJobCanBeCancelledAndRestarted` | A running job stops together with `wixl`, keeps its uploads, and succeeds after a restart | Cancel and restart jobs | `1a1f94e` |
 | `CancelTest` | `waitingJobCanBeCancelledAndRestarted` | A waiting job can be cancelled and restarted without affecting the running one | Cancel and restart jobs | `1a1f94e` |
 | `CancelTest` | `maintenanceStopsAllJobsAndDeletesTheirFiles` | The maintenance stops all jobs, deletes the files of ended ones, and shows the correct disk space | Maintenance tab, maintenance mode and roles | `9853b7b` |
+| `CancelTest` | `usersOnlySeeTheirOwnJobs` | The list of jobs only has those of the user, with the current status, on every computer and after their files were deleted | Build history for each user | `c96daee` |
 | `CancelTest` | `unknownJobs` | Cancelling or restarting an unknown job is answered with 404 | Cancel and restart jobs | `1a1f94e` |
 | `InterruptibleTest` | `stopsToCreateAnArchive` | The creation of a ZIP file stops when the job is cancelled | Cancel and restart jobs | `1a1f94e` |
 | `InterruptibleTest` | `stopsToCompareUploads` | The comparison of large uploads stops when the job is cancelled, and the upload stays | Cancel and restart jobs | `1a1f94e` |
@@ -165,7 +166,9 @@ SVG images, and the result of `scripts/build-msitools.sh` for `UpstreamWixlTest`
 | `JobTest` | `doesNotBeginAfterItWasCancelled` | A job that was cancelled while it was waiting never starts | Cancel and restart jobs | `9853b7b` |
 | `MaintenanceModeTest` | `rejectsNewJobsButContinuesOthers` | The maintenance mode rejects new jobs and restarts, continues the existing jobs, and cannot be ended | Maintenance tab, maintenance mode and roles | `9853b7b` |
 | `JobHistoryTest` | `keepsLogsAfterARestart` | The log and state of a job are still available after the application was restarted | Keep the logs of old jobs | `c39dfa9` |
-| `JobHistoryTest` | `deletesTheOldestLogs` | The oldest logs are deleted if there are more than allowed | Keep the logs of old jobs | `c39dfa9` |
+| `JobHistoryTest` | `listsTheJobsOfAUser` | The stored jobs are listed for each user, also after a restart and if another instance has added some | Build history for each user | `c96daee` |
+| `JobHistoryTest` | `listsJobsOfOlderVersionsSeparately` | Logs without a user are listed separately with name and time, and damaged ones are left out | Build history for each user | `c96daee` |
+| `JobHistoryTest` | `deletesTheOldestLogs` | The oldest logs of a user are deleted if there are more than allowed, but not those of other users | Keep the logs of old jobs | `c39dfa9` |
 | `JobHistoryTest` | `doesNotReadOtherFiles` | A manipulated job ID cannot be used to read other files | Keep the logs of old jobs | `c39dfa9` |
 | `FontFileTest` | `prefersTheEnglishFullName` | Reads the full name of a font, preferably the English one | Install fonts | `d4abe58` |
 | `FontFileTest` | `rejectsOtherFiles` | Web fonts, font collections and other files are rejected | Install fonts | `d4abe58` |
